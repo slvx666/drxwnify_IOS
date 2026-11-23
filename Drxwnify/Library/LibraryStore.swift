@@ -60,7 +60,7 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func changed() {
+    func changed() {
         DispatchQueue.main.async { self.revision += 1 }
     }
 
@@ -131,6 +131,49 @@ final class LibraryStore: ObservableObject {
     func topSongs(limit: Int = 50) -> [Track] {
         read([]) { db in
             try tracks(db, Row.fetchAll(db, sql: "SELECT \(Self.songColumns) FROM song WHERE totalPlayTime > 0 ORDER BY totalPlayTime DESC LIMIT ?", arguments: [limit]))
+        }
+    }
+
+    /// Локальные аудиофайлы (импортированные из файлов устройства или отсканированные: isLocal = 1).
+    func localSongs(sort: SongSort = .createDate, descending: Bool = true) -> [Track] {
+        let order: String
+        switch sort {
+        case .createDate: order = "song.rowid"
+        case .name: order = "song.title COLLATE NOCASE"
+        case .artist: order = "(SELECT a.name FROM song_artist_map m JOIN artist a ON a.id = m.artistId WHERE m.songId = song.id ORDER BY m.position LIMIT 1) COLLATE NOCASE"
+        case .playTime: order = "song.totalPlayTime"
+        }
+        return read([]) { db in
+            try tracks(db, Row.fetchAll(db, sql: """
+                SELECT \(Self.songColumns) FROM song
+                WHERE isLocal = 1
+                ORDER BY \(order) \(descending ? "DESC" : "ASC") LIMIT 5000
+                """))
+        }
+    }
+
+    /// Кэшированные треки (isCached = 1 или скачанные).
+    func cachedSongs(sort: SongSort = .createDate, descending: Bool = true) -> [Track] {
+        let order: String
+        switch sort {
+        case .createDate: order = "COALESCE(song.dateDownload, song.rowid)"
+        case .name: order = "song.title COLLATE NOCASE"
+        case .artist: order = "(SELECT a.name FROM song_artist_map m JOIN artist a ON a.id = m.artistId WHERE m.songId = song.id ORDER BY m.position LIMIT 1) COLLATE NOCASE"
+        case .playTime: order = "song.totalPlayTime"
+        }
+        return read([]) { db in
+            try tracks(db, Row.fetchAll(db, sql: """
+                SELECT \(Self.songColumns) FROM song
+                WHERE isCached = 1 OR isDownloaded = 1 OR dateDownload IS NOT NULL
+                ORDER BY \(order) \(descending ? "DESC" : "ASC") LIMIT 5000
+                """))
+        }
+    }
+
+    /// Локальный путь к аудиофайлу по songId.
+    func localFilePath(for songId: String) -> String? {
+        read(nil) { db in
+            try String.fetchOne(db, sql: "SELECT localPath FROM song WHERE id = ?", arguments: [songId])
         }
     }
 

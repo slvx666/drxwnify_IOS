@@ -81,14 +81,27 @@ final class AppEnvironment: ObservableObject {
         chats = ChatHub(friends: friends, prefs: prefs)
         downloads = DownloadManager(engine: audio, database: database)
         let dl = downloads
+        let lib = library
         player.localAudio = { track in
-            guard let url = dl.fileURL(track.id), let item = dl.item(track.id) else { return nil }
-            let provider = AudioProviderId(rawValue: item.provider) ?? .SOUNDCLOUD
-            return ResolvedAudio(
-                match: ProviderMatch(provider: provider, trackId: "local", title: track.title, artist: track.artistNames,
-                                     durationMs: track.durationMs, confidence: 1, thumbnailUrl: nil, qualityKbps: item.bitrate / 1000),
-                stream: AudioStream(url: url, mimeType: "", codecs: item.codecs, bitrate: item.bitrate, expiresAt: .distantFuture),
-                isLocal: true)
+            if let url = dl.fileURL(track.id), let item = dl.item(track.id) {
+                let provider = AudioProviderId(rawValue: item.provider) ?? .SOUNDCLOUD
+                return ResolvedAudio(
+                    match: ProviderMatch(provider: provider, trackId: "local", title: track.title, artist: track.artistNames,
+                                         durationMs: track.durationMs, confidence: 1, thumbnailUrl: nil, qualityKbps: item.bitrate / 1000),
+                    stream: AudioStream(url: url, mimeType: "", codecs: item.codecs, bitrate: item.bitrate, expiresAt: .distantFuture),
+                    isLocal: true)
+            }
+            if let path = lib.localFilePath(for: track.id), FileManager.default.fileExists(atPath: path) {
+                let url = URL(fileURLWithPath: path)
+                let ext = url.pathExtension.lowercased()
+                let mime = ext == "m4a" ? "audio/mp4" : (ext == "flac" ? "audio/flac" : (ext == "wav" ? "audio/wav" : "audio/mpeg"))
+                return ResolvedAudio(
+                    match: ProviderMatch(provider: .SOUNDCLOUD, trackId: "local_doc", title: track.title, artist: track.artistNames,
+                                         durationMs: track.durationMs, confidence: 1, thumbnailUrl: nil, qualityKbps: 320),
+                    stream: AudioStream(url: url, mimeType: mime, codecs: ext, bitrate: 320000, expiresAt: .distantFuture),
+                    isLocal: true)
+            }
+            return nil
         }
         // Свежие GQL-хеши при каждом запуске (INT-006).
         let hashes = spotifyHashes

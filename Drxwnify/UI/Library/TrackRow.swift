@@ -77,6 +77,17 @@ struct TrackRow: View {
                             Image(systemName: "heart.fill").font(.caption2).foregroundColor(.red)
                         }
                         DownloadBadge(trackId: track.id)
+                        if let catId = track.catalogId, CrossCatalog.isMissing(catId) || CrossCatalog.isMissing(track.id) {
+                            Text(L("ios_not_in_account"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Capsule().stroke(Color.secondary.opacity(0.4), lineWidth: 0.75))
+                        }
+                        if let catId = track.catalogId, SourceUpgrades.hasUpgrade(for: catId) {
+                            Text("↑").font(.caption.weight(.bold)).foregroundColor(.green)
+                        }
                         Text(subtitle ?? (track.durationMs > 0 ? "\(track.artistNames) • \(formatDuration(ms: track.durationMs))" : track.artistNames))
                             .font(.caption).foregroundColor(.secondary).lineLimit(1)
                     }

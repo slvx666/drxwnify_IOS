@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Импорт плейлистов (Android 1.3.0–2.2.0, `PlaylistImporter.kt`): строки «Исполнитель - Название», ссылки Spotify/SoundCloud,
 /// лайки и плейлисты профиля SoundCloud. Каждый трек ищется в каталоге с проверкой совпадения, 6 параллельно, ≤ 12 с на трек.
@@ -31,6 +32,7 @@ final class PlaylistImporter: ObservableObject {
     @Published private(set) var current = ""
     @Published private(set) var lastPlaylist: String?
     private var cancelled = false
+    private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
 
     private static let parallel = 6
     private static let perTrack: UInt64 = 12
@@ -46,7 +48,24 @@ final class PlaylistImporter: ObservableObject {
         notFound = []
         total = jobs.reduce(0) { $0 + $1.items.count + $1.ready.count }
         let api = env.spotify, library = env.library
+
+        bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "PlaylistImporter") { [weak self] in
+            self?.cancelled = true
+            if let id = self?.bgTaskId, id != .invalid {
+                UIApplication.shared.endBackgroundTask(id)
+                self?.bgTaskId = .invalid
+            }
+        }
+
         Task {
+            defer {
+                Task { @MainActor in
+                    if self.bgTaskId != .invalid {
+                        UIApplication.shared.endBackgroundTask(self.bgTaskId)
+                        self.bgTaskId = .invalid
+                    }
+                }
+            }
             for job in jobs {
                 if self.cancelled { break }
                 await MainActor.run { self.current = job.name }

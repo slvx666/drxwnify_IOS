@@ -209,3 +209,5 @@
 "ios_newreleases_empty_following" = "No subscriptions yet: follow artists and their new releases will appear here";
 "ios_newreleases_empty_discover" = "No discoveries yet";
 "ios_newreleases_error" = "Couldn't load new releases";
+"ios_not_in_account" = "not in account";
+

@@ -15,6 +15,7 @@ struct SettingsScreen: View {
             Section(header: Text(L("settings_section_player_content"))) {
                 settingsLink(L("player_and_audio"), "play", PlayerSettingsScreen(settings: env.prefs.settings))
                 settingsLink(L("content"), "globe", ContentSettingsScreen(settings: env.prefs.settings))
+                settingsLink(L("alarm"), "alarm", AlarmSettingsScreen())
             }
             Section(header: Text(L("settings_section_privacy"))) {
                 settingsLink(L("privacy"), "lock.shield", PrivacySettingsScreen(settings: env.prefs.settings))
@@ -97,12 +98,65 @@ struct PrefChoice: View {
 
 // MARK: - Внешний вид
 
+enum AppIconOption: String, CaseIterable, Identifiable {
+    case standard = "classic"
+    case catppuccin = "catppuccin"
+    case graffiti = "graffiti"
+    case gruvbox = "gruvbox"
+    case linux = "linux"
+    case mono = "mono"
+    case paper = "paper"
+    case sakura = "sakura"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .standard: return L("app_icon_classic")
+        case .catppuccin: return "Catppuccin"
+        case .graffiti: return "Graffiti"
+        case .gruvbox: return "Gruvbox"
+        case .linux: return "Linux"
+        case .mono: return L("app_icon_mono")
+        case .paper: return L("app_icon_paper")
+        case .sakura: return "Sakura"
+        }
+    }
+
+    var alternateIconName: String? {
+        self == .standard ? nil : rawValue
+    }
+}
+
 struct AppearanceSettingsScreen: View {
     @EnvironmentObject private var env: AppEnvironment
     @ObservedObject var settings: TypedStore
+    @State private var currentIcon: AppIconOption = {
+        let name = UIApplication.shared.alternateIconName
+        return AppIconOption(rawValue: name ?? "") ?? .standard
+    }()
 
     var body: some View {
         List { ThemedRows {
+            Section(header: Text(L("app_icon_title"))) {
+                ForEach(AppIconOption.allCases) { icon in
+                    Button(action: {
+                        UIApplication.shared.setAlternateIconName(icon.alternateIconName) { error in
+                            if error == nil {
+                                currentIcon = icon
+                            }
+                        }
+                    }) {
+                        HStack(spacing: 12) {
+                            Text(icon.displayName).foregroundColor(.primary)
+                            Spacer()
+                            if currentIcon == icon {
+                                Image(systemName: "checkmark").foregroundColor(.accentColor)
+                            }
+                        }
+                    }
+                }
+            }
             Section(header: Text(L("app_theme_title"))) {
                 ForEach(AppTheme.allCases) { theme in
                     Button(action: { env.setTheme(theme) }) {

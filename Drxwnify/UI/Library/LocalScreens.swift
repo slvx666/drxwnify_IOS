@@ -422,3 +422,232 @@ struct FailedDownloadsSection: View {
         }
     }
 }
+
+/// Экран «Файлы на телефоне» (Android LocalFilesScreen): аудиофайлы устройства, поиск, сортировка, импорт через DocumentPicker.
+struct LocalFilesScreen: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @State private var tracks: [Track] = []
+    @State private var query = ""
+    @State private var sort = SongSort.createDate
+    @State private var descending = true
+    @State private var showingPicker = false
+    @State private var importing = false
+
+    private var shown: [Track] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.isEmpty { return tracks }
+        return tracks.filter { $0.title.lowercased().contains(q) || $0.artistNames.lowercased().contains(q) }
+    }
+
+    var body: some View {
+        List {
+            LibrarySearchField(text: $query)
+            sortRow
+            HStack {
+                Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Button(action: { showingPicker = true }) {
+                    Label(L("scan_local_files"), systemImage: "plus.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(BorderlessButtonStyle())
+            }
+            .listRowBackground(Color.clear)
+
+            if importing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text(L("scanning_local_files")).font(.subheadline).foregroundColor(.secondary)
+                }
+                .listRowBackground(Color.clear)
+            }
+
+            if shown.isEmpty && !importing {
+                VStack(spacing: 14) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 42))
+                        .foregroundColor(.secondary)
+                    Text(L("local_files_empty"))
+                        .font(.body)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                    Button(action: { showingPicker = true }) {
+                        Text(L("scan_local_files"))
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 12)
+                            .adaptiveGlassCapsule(tint: Color.accentColor)
+                            .foregroundColor(Color(.systemBackground))
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
+                .listRowBackground(Color.clear)
+            } else {
+                TrackPlayShuffleRow(tracks: shown, queueTitle: L("local_files"))
+                ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
+                    TrackRow(track: t, context: shown, index: i, queueTitle: L("local_files"))
+                }
+            }
+            Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
+        }
+        .listStyle(PlainListStyle())
+        .navigationTitle(L("local_files"))
+        .navigationBarTitleDisplayMode(.inline)
+        .hidesTabChrome()
+        .sheet(isPresented: $showingPicker) {
+            AudioDocumentPicker { urls in
+                importing = true
+                Task {
+                    _ = await LocalAudioImporter.importFiles(urls, database: env.database, library: env.library)
+                    await MainActor.run {
+                        importing = false
+                        reload()
+                    }
+                }
+            }
+        }
+        .onAppear(perform: reload)
+        .onChange(of: env.library.revision) { _ in reload() }
+        .onChange(of: sort) { _ in reload() }
+        .onChange(of: descending) { _ in reload() }
+    }
+
+    private var sortRow: some View {
+        HStack {
+            Menu {
+                ForEach(SongSort.allCases, id: \.self) { s in
+                    Button(action: { sort = s }) { Text(sortTitle(s)) }
+                }
+            } label: {
+                Label(sortTitle(sort), systemImage: "arrow.up.arrow.down").font(.subheadline)
+            }
+            Spacer()
+            Button(action: { descending.toggle() }) {
+                Image(systemName: descending ? "arrow.down" : "arrow.up")
+            }
+            .buttonStyle(BorderlessButtonStyle())
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    private func sortTitle(_ s: SongSort) -> String {
+        switch s {
+        case .createDate: return L("sort_by_create_date")
+        case .name: return L("sort_by_name")
+        case .artist: return L("sort_by_artist")
+        case .playTime: return L("sort_by_play_time")
+        }
+    }
+
+    private func reload() {
+        let lib = env.library, s = sort, d = descending
+        DispatchQueue.global(qos: .userInitiated).async {
+            let list = lib.localSongs(sort: s, descending: d)
+            DispatchQueue.main.async { tracks = list }
+        }
+    }
+}
+
+/// Экран «Кэшированные» (Android CachePlaylistScreen): треки из кэша, поиск, сортировка, очистка кэша аудио.
+struct CachePlaylistScreen: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var downloads: DownloadManager
+    @State private var tracks: [Track] = []
+    @State private var query = ""
+    @State private var sort = SongSort.createDate
+    @State private var descending = true
+
+    private var shown: [Track] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.isEmpty { return tracks }
+        return tracks.filter { $0.title.lowercased().contains(q) || $0.artistNames.lowercased().contains(q) }
+    }
+
+    var body: some View {
+        List {
+            LibrarySearchField(text: $query)
+            sortRow
+            HStack {
+                Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Button(action: clearCache) {
+                    Text(L("clear_song_cache"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.red)
+                }
+                .buttonStyle(BorderlessButtonStyle())
+            }
+            .listRowBackground(Color.clear)
+
+            if !shown.isEmpty {
+                TrackPlayShuffleRow(tracks: shown, queueTitle: L("cached_playlist"))
+                ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
+                    TrackRow(track: t, context: shown, index: i, queueTitle: L("cached_playlist"))
+                }
+            } else {
+                Text(L("ios_history_empty"))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 32)
+                    .listRowBackground(Color.clear)
+            }
+            Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
+        }
+        .listStyle(PlainListStyle())
+        .navigationTitle(L("cached_playlist"))
+        .navigationBarTitleDisplayMode(.inline)
+        .hidesTabChrome()
+        .onAppear(perform: reload)
+        .onChange(of: env.library.revision) { _ in reload() }
+        .onChange(of: downloads.revision) { _ in reload() }
+        .onChange(of: sort) { _ in reload() }
+        .onChange(of: descending) { _ in reload() }
+    }
+
+    private var sortRow: some View {
+        HStack {
+            Menu {
+                ForEach(SongSort.allCases, id: \.self) { s in
+                    Button(action: { sort = s }) { Text(sortTitle(s)) }
+                }
+            } label: {
+                Label(sortTitle(sort), systemImage: "arrow.up.arrow.down").font(.subheadline)
+            }
+            Spacer()
+            Button(action: { descending.toggle() }) {
+                Image(systemName: descending ? "arrow.down" : "arrow.up")
+            }
+            .buttonStyle(BorderlessButtonStyle())
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    private func sortTitle(_ s: SongSort) -> String {
+        switch s {
+        case .createDate: return L("sort_by_create_date")
+        case .name: return L("sort_by_name")
+        case .artist: return L("sort_by_artist")
+        case .playTime: return L("sort_by_play_time")
+        }
+    }
+
+    private func clearCache() {
+        let fm = FileManager.default
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        try? fm.removeItem(at: caches.appendingPathComponent("hls_stream"))
+        try? fm.removeItem(at: caches.appendingPathComponent("soulseek"))
+        try? fm.removeItem(at: caches.appendingPathComponent("qobuz"))
+        reload()
+    }
+
+    private func reload() {
+        let lib = env.library, s = sort, d = descending
+        DispatchQueue.global(qos: .userInitiated).async {
+            let list = lib.cachedSongs(sort: s, descending: d)
+            DispatchQueue.main.async { tracks = list }
+        }
+    }
+}

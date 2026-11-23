@@ -65,6 +65,17 @@ struct SpotifyTrackRow: View {
                         if track.explicit {
                             Image(systemName: "e.square.fill").font(.caption).foregroundColor(.secondary)
                         }
+                        if CrossCatalog.isMissing(track.id) {
+                            Text(L("ios_not_in_account"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Capsule().stroke(Color.secondary.opacity(0.4), lineWidth: 0.75))
+                        }
+                        if SourceUpgrades.hasUpgrade(for: track.id) {
+                            Text("↑").font(.caption.weight(.bold)).foregroundColor(.green)
+                        }
                         Text(subtitle)
                             .font(.caption).foregroundColor(.secondary).lineLimit(1)
                     }

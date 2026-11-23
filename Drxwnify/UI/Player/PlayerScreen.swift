@@ -376,7 +376,12 @@ struct PlayerScreen: View {
                         .compactMap { $0 }.joined(separator: " · "))
                     .foregroundColor(.secondary)
             } else if let m = player.serving, let s = player.servingStream {
-                qualityText(kbps: s.bitrate / 1000, codec: s.codecs.hasPrefix("mp4a") ? "AAC" : s.codecs.uppercased(), source: m.provider.displayName)
+                HStack(spacing: 4) {
+                    qualityText(kbps: s.bitrate / 1000, codec: s.codecs.hasPrefix("mp4a") ? "AAC" : s.codecs.uppercased(), source: m.provider.displayName)
+                    if let catId = player.current?.catalogId, SourceUpgrades.hasUpgrade(for: catId) {
+                        Text("↑").font(.caption.weight(.bold)).foregroundColor(.green)
+                    }
+                }
             } else if player.isLoading {
                 Text(L("ios_searching_audio")).foregroundColor(.secondary)
             } else {

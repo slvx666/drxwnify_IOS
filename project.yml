@@ -55,6 +55,21 @@ targets:
         CFBundleIcons:
           CFBundlePrimaryIcon:
             CFBundleIconFiles: [AppIcon60x60, AppIcon40x40]
+          CFBundleAlternateIcons:
+            catppuccin:
+              CFBundleIconFiles: [AppIcon-catppuccin60x60]
+            graffiti:
+              CFBundleIconFiles: [AppIcon-graffiti60x60]
+            gruvbox:
+              CFBundleIconFiles: [AppIcon-gruvbox60x60]
+            linux:
+              CFBundleIconFiles: [AppIcon-linux60x60]
+            mono:
+              CFBundleIconFiles: [AppIcon-mono60x60]
+            paper:
+              CFBundleIconFiles: [AppIcon-paper60x60]
+            sakura:
+              CFBundleIconFiles: [AppIcon-sakura60x60]
         UIBackgroundModes: [audio, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.drxwnify.ios.chats]
         UISupportedInterfaceOrientations:

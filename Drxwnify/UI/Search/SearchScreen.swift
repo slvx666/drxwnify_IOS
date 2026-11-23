@@ -474,6 +474,9 @@ final class SearchModel: ObservableObject {
                 self.result = r
                 self.submitted = q
                 self.isLoading = false
+                if let engine = self.env?.audio {
+                    SearchPrefetch.shared.start(tracks: r.tracks, engine: engine)
+                }
             }
         } catch {
             if Task.isCancelled || error is CancellationError { return }

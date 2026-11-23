@@ -209,3 +209,5 @@
 "ios_newreleases_empty_following" = "Подписки пусты: подпишись на исполнителей, и их новинки появятся здесь";
 "ios_newreleases_empty_discover" = "Открытия пусты";
 "ios_newreleases_error" = "Не удалось загрузить новинки";
+"ios_not_in_account" = "нет в аккаунте";
+

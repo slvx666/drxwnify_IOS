@@ -128,15 +128,17 @@ private struct SpotifyLibraryContent: View {
         if (!isLinked || filter == .songs) && (settings.get(PK.showLikedPlaylist) ?? true) {
             autoRow(L("liked"), "heart.fill", .red, summary.liked > 0 ? LPlural("n_song", summary.liked) : nil, LocalTrackListScreen(kind: .liked))
         }
-        // Как на Android: «Композиции», «Скачанные», «Мой топ» — под фишкой «Локальные» (или без аккаунта).
+        // Как на Android: «Композиции», «Скачанные», «Мой топ», «Файлы на телефоне», «Кэшированные» — под фишкой «Локальные» (или без аккаунта).
         if filter == .songs || !isLinked {
             autoRow(L("songs"), "music.note", .blue, summary.songs > 0 ? LPlural("n_song", summary.songs) : nil, LocalTrackListScreen(kind: .songs))
+            autoRow(L("local_files"), "folder.fill", .purple, nil, LocalFilesScreen())
             if settings.get(PK.showDownloadedPlaylist) ?? true {
                 autoRow(L("downloaded_songs"), "arrow.down.circle.fill", .green, nil, LocalTrackListScreen(kind: .downloaded))
             }
             if settings.get(PK.showTopPlaylist) ?? true {
                 autoRow(L("my_top"), "chart.bar.fill", .orange, nil, LocalTrackListScreen(kind: .top))
             }
+            autoRow(L("cached_playlist"), "internaldrive.fill", .gray, nil, CachePlaylistScreen())
             autoRow(L("stats"), "chart.pie.fill", .pink, nil, StatsScreen())
         }
     }
@@ -649,6 +651,14 @@ struct SpotifyLibraryEntryRow: View {
                         Image(systemName: "pin.fill").font(.caption2).foregroundColor(LibraryAccent.color())
                     }
                     Text(entry.kind == .likedSongs ? L("liked_songs") : entry.name).lineLimit(1)
+                    if CrossCatalog.isMissing(entry.id) {
+                        Text(L("ios_not_in_account"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Capsule().stroke(Color.secondary.opacity(0.4), lineWidth: 0.75))
+                    }
                 }
                 Text(subtitle).font(.caption).foregroundColor(.secondary).lineLimit(1)
             }
