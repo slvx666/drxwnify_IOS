@@ -113,6 +113,7 @@ struct RootView: View {
     @ViewBuilder private var content: some View {
         if #available(iOS 26.0, *) {
             tabs
+                .adaptiveTabBarMinimize()
                 .tabViewBottomAccessory {
                     MiniPlayerView(style: .accessory, showPlayer: $showPlayer)
                 }

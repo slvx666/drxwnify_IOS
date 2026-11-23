@@ -22,6 +22,7 @@ struct DrxwnifyApp: App {
                 .preferredColorScheme(.dark)
                 .onAppear {
                     BackgroundRefresh.chats = env.chats
+                    #if DEBUG
                     TouchProbe.install()
                     ChangeWatch.watch("env", env.objectWillChange)
                     ChangeWatch.watch("player", env.player.objectWillChange)
@@ -32,6 +33,7 @@ struct DrxwnifyApp: App {
                     ChangeWatch.watch("settings", env.prefs.settings.objectWillChange)
                     ChangeWatch.watch("feed", HomeFeed.shared.objectWillChange)
                     ChangeWatch.watch("suggestions", Suggestions.shared.objectWillChange)
+                    #endif
                     env.chats.hold("foreground", true)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in

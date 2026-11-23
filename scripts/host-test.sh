@@ -13,12 +13,14 @@ SOURCES=(
   Drxwnify/Storage/Zip/ZipArchive.swift
   Drxwnify/Support/HTTP.swift
   Drxwnify/Support/JSON.swift
+  Drxwnify/Support/Localization.swift
   Drxwnify/Spotify/SpotifyModels.swift
   Drxwnify/Spotify/SpotifyAuth.swift
   Drxwnify/Resolver/AudioModels.swift
   Drxwnify/Resolver/FuzzyTrackMatch.swift
   Drxwnify/Resolver/ParallelAudioResolver.swift
   Drxwnify/Support/AppLinks.swift
+  Drxwnify/Yandex/YandexIds.swift
   Drxwnify/Friends/Secp256k1.swift
   Drxwnify/Friends/Nostr.swift
   Drxwnify/Resolver/Providers/YouTubeProvider.swift

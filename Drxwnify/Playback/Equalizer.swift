@@ -59,6 +59,8 @@ final class Equalizer: ObservableObject {
 
     @Published var enabled: Bool { didSet { save(); publish() } }
     @Published var gains: [Float] { didSet { save(); publish() } }
+    /// Стереобаланс (-1.0 = левый, 0 = центр, +1.0 = правый).
+    @Published var stereoBalance: Float { didSet { save(); publish() } }
 
     private let defaults = UserDefaults.standard
     /// Что читает звуковой поток: включён ли и усиления полос (под замком — пишется с главного потока).
@@ -66,7 +68,11 @@ final class Equalizer: ObservableObject {
 
     fileprivate struct Shared {
         var enabled = false
+    var eqActive = false
+    var leftGain: Double = 1
+    var rightGain: Double = 1
         var gains = [Float](repeating: 0, count: 10)
+        var balance: Float = 0
         var version = 0
     }
 
@@ -74,6 +80,7 @@ final class Equalizer: ObservableObject {
         enabled = defaults.bool(forKey: "eq_enabled")
         let g = defaults.array(forKey: "eq_gains") as? [Double] ?? []
         gains = g.count == Self.frequencies.count ? g.map { Float($0) } : Preset.flat.gains
+        stereoBalance = defaults.object(forKey: "stereoBalance") as? Float ?? 0
         publish()
     }
 
@@ -82,15 +89,22 @@ final class Equalizer: ObservableObject {
     private func save() {
         defaults.set(enabled, forKey: "eq_enabled")
         defaults.set(gains.map { Double($0) }, forKey: "eq_gains")
+        defaults.set(stereoBalance, forKey: "stereoBalance")
     }
 
     private func publish() {
-        let e = enabled, g = gains
+        let e = enabled, g = gains, b = stereoBalance
         state.withLock { s in
             s.enabled = e
             s.gains = g
+            s.balance = b
             s.version += 1
         }
+    }
+
+    static func isHls(_ url: URL?) -> Bool {
+        guard let u = url?.absoluteString.lowercased() else { return false }
+        return u.contains(".m3u8") || u.contains("/hls/")
     }
 
     // MARK: - Подключение к элементу плеера
@@ -139,6 +153,9 @@ private final class TapContext {
     var channels = 2
     var version = -1
     var enabled = false
+    var eqActive = false
+    var leftGain: Double = 1.0
+    var rightGain: Double = 1.0
     /// Коэффициенты: по полосе b0 b1 b2 a1 a2.
     var coeffs = [Double](repeating: 0, count: 50)
     /// Состояние: [канал][полоса] x1 x2 y1 y2.
@@ -150,7 +167,10 @@ private final class TapContext {
         let s = eq.state.withLock { $0 }
         guard s.version != version else { return }
         version = s.version
-        enabled = s.enabled && s.gains.contains { $0 != 0 }
+        eqActive = s.enabled && s.gains.contains { $0 != 0 }
+        leftGain = s.balance > 0 ? Double(max(0, 1 - s.balance)) : 1
+        rightGain = s.balance < 0 ? Double(max(0, 1 + s.balance)) : 1
+        enabled = eqActive || abs(s.balance) > 0.01
         for (i, f) in Equalizer.frequencies.enumerated() {
             // RBJ «peaking EQ».
             let a = pow(10, Double(s.gains[i]) / 40)
@@ -168,6 +188,8 @@ private final class TapContext {
 
     @inline(__always) func sample(_ x: Double, channel: Int) -> Double {
         var v = x
+        if channel == 0 { v *= leftGain } else if channel == 1 { v *= rightGain }
+        if !eqActive { return v }
         let base = min(channel, 7) * 40
         for b in 0..<10 {
             let h = base + b * 4

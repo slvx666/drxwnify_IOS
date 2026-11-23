@@ -1,3 +1,4 @@
+#if DEBUG
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import os
@@ -215,3 +216,26 @@ enum ChangeWatch {
         }
     }
 }
+
+#else
+import Foundation
+import Combine
+
+/// Release-заглушки диагностики: нулевой оверхед в релизной сборке.
+enum TouchProbe {
+    @inline(__always) static func install() {}
+    @inline(__always) static func note(_ s: String) {}
+}
+
+@inline(__always) func probeTime<T>(_ label: String, over: Double = 16, _ body: () throws -> T) rethrows -> T {
+    try body()
+}
+
+enum RenderCount {
+    @inline(__always) static func hit(_ name: String) {}
+}
+
+enum ChangeWatch {
+    @inline(__always) static func watch(_ name: String, _ publisher: ObservableObjectPublisher) {}
+}
+#endif

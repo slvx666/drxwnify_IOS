@@ -23,6 +23,7 @@ struct PlayerScreen: View {
     @State private var showCover = false
     @State private var showShare = false
     @State private var seekHint: Int?
+    @State private var showVolumeBar = false
 
     var body: some View {
         // Пункт 0б: обложка (или текст) занимает только оставшееся место, поэтому нижний ряд виден на любом экране,
@@ -38,6 +39,18 @@ struct PlayerScreen: View {
                     Spacer(minLength: 6)
                 }
             }
+            if let banner = player.sponsorBlockToast ?? player.versionStatus {
+                Text(banner)
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .adaptiveGlassCapsule(interactive: false)
+                    .padding(.top, 4)
+                    .transition(.opacity)
+            }
+            if showVolumeBar {
+                AimpVolumeBar().padding(.top, compact ? 4 : 8)
+            }
             slider.padding(.top, compact ? 2 : 8)
             controls.padding(.top, compact ? 6 : 12)
             bottomBar.padding(.top, compact ? 6 : 12)
@@ -45,12 +58,12 @@ struct PlayerScreen: View {
         .padding(.horizontal, compact ? 16 : 24)
         .padding(.bottom, compact ? 4 : 8)
         .cappedDynamicType()
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .background(AppTheme.rowBackground.ignoresSafeArea())
         .sheet(isPresented: $showQueue) {
-            QueueScreen().environmentObject(player)
+            QueueScreen().environmentObject(player).themedSheet()
         }
         .background(EmptyView().sheet(isPresented: $showSources) {
-            SourcePickerScreen().environmentObject(player)
+            SourcePickerScreen().environmentObject(player).themedSheet()
         })
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
             ShareSheet(items: shareItems ?? [])
@@ -60,9 +73,11 @@ struct PlayerScreen: View {
                 TrackMenuSheet(track: t, isCurrent: true, navigate: { open($0) },
                                addToPlaylist: { open(nil) { env.addToPlaylist = TrackBatch(tracks: [t]) } },
                                changeVersion: { showSources = true })
+                    .environmentObject(env)
                     .environmentObject(player)
                     .environmentObject(likes)
                     .environmentObject(downloads)
+                    .themedSheet()
                     .modifier(MediumSheet())
             }
         })
@@ -240,10 +255,10 @@ struct PlayerScreen: View {
                 Image(systemName: isLiked ? "heart.fill" : "heart")
                     .font(.system(size: 17, weight: .semibold))
                     .frame(width: squareSide, height: squareSide)
-                    .background(Color.secondary.opacity(0.2))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .foregroundColor(isLiked ? .red : .primary)
+                    .adaptiveGlassRect(cornerRadius: 14, classicFill: Color.secondary.opacity(0.2))
             }
+            .buttonStyle(PlainButtonStyle())
         }
     }
 
@@ -270,9 +285,8 @@ struct PlayerScreen: View {
         Image(systemName: symbol)
             .font(.system(size: 17, weight: .semibold))
             .frame(width: squareSide, height: squareSide)
-            .background(Color.secondary.opacity(0.2))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .foregroundColor(.primary)
+            .adaptiveGlassRect(cornerRadius: 14, classicFill: Color.secondary.opacity(0.2))
     }
 
     private func roundButton(_ symbol: String, action: @escaping () -> Void) -> some View {
@@ -314,13 +328,14 @@ struct PlayerScreen: View {
     // MARK: - Управление
 
     private var controls: some View {
+        AdaptiveGlassContainer(spacing: compact ? 10 : 12) {
         HStack(spacing: compact ? 10 : 12) {
             Button(action: player.skipPrevious) {
                 Image(systemName: "backward.end.fill").font(.title2)
                     .frame(width: controlHeight, height: controlHeight)
-                    .background(Color.secondary.opacity(0.2))
-                    .clipShape(Circle())
+                    .adaptiveGlassCircle(classicFill: Color.secondary.opacity(0.2))
             }
+            .buttonStyle(PlainButtonStyle())
             Button(action: player.togglePlayPause) {
                 ZStack {
                     if player.isLoading {
@@ -342,12 +357,13 @@ struct PlayerScreen: View {
             Button(action: player.skipNext) {
                 Image(systemName: "forward.end.fill").font(.title2)
                     .frame(width: controlHeight, height: controlHeight)
-                    .background(Color.secondary.opacity(0.2))
-                    .clipShape(Circle())
+                    .adaptiveGlassCircle(classicFill: Color.secondary.opacity(0.2))
             }
+            .buttonStyle(PlainButtonStyle())
             .disabled(!player.hasNext)
         }
         .foregroundColor(.primary)
+        }
     }
 
     /// Откуда идёт звук и в каком качестве; при ошибке — её текст.
@@ -397,11 +413,16 @@ struct PlayerScreen: View {
             Spacer()
             barButton(player.repeatMode == .one ? "repeat.1" : "repeat", active: player.repeatMode != .off) { player.cycleRepeat() }
             Spacer()
+            barButton(showVolumeBar ? "speaker.wave.2.fill" : "speaker.wave.2", active: showVolumeBar) {
+                withAnimation(.easeInOut(duration: 0.2)) { showVolumeBar.toggle() }
+            }
+            Spacer()
             Button(action: { showMenu = true }) {
                 Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.system(size: 18)).frame(width: 44, height: 44)
                     .foregroundColor(.primary)
-                    .background(Circle().fill(Color.secondary.opacity(0.2)))
+                    .adaptiveGlassCircle(classicFill: Color.secondary.opacity(0.2))
             }
+            .buttonStyle(PlainButtonStyle())
         }
         .padding(.horizontal, -8)
     }

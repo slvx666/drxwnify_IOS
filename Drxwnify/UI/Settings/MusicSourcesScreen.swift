@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// «Источники аудио»: включение источников, их порядок (перетаскиванием) и режим выбора версии.
-/// Ключи настроек — как на Android: `audioSource*`, `audioSourceOrder`, `sourcePickMode`.
+/// «Источники аудио»: включение источников, порядок (перетаскиванием), режим выбора и журнал диагностики `.txt`.
 struct MusicSourcesScreen: View {
     @EnvironmentObject private var env: AppEnvironment
 
@@ -13,8 +12,9 @@ struct MusicSourcesScreen: View {
 private struct MusicSourcesContent: View {
     @EnvironmentObject private var env: AppEnvironment
     @ObservedObject var settings: TypedStore
+    @ObservedObject private var diag = AudioDiagnostics.shared
+    @State private var shareLogURL: URL?
 
-    /// Soulseek на iOS появится на последнем этапе.
     private var order: [AudioProviderId] {
         AudioProviderId.parseOrder(settings.get(PK.audioSourceOrder)).filter { $0 != .SOULSEEK }
     }
@@ -93,6 +93,18 @@ private struct MusicSourcesContent: View {
                     }
                 }
             }
+            Section(header: Text(L("audio_search_log")), footer: Text(L("audio_search_log_description"))) {
+                if diag.entries.isEmpty {
+                    Text(L("audio_search_log_empty")).font(.footnote).foregroundColor(.secondary)
+                } else {
+                    Button(action: { shareLogURL = diag.exportFileURL() }) {
+                        Label("\(L("audio_search_log_share")) (.txt · \(diag.entries.count))", systemImage: "square.and.arrow.up")
+                    }
+                    Button(action: { diag.clear() }) {
+                        Label(L("audio_search_log_clear"), systemImage: "trash").foregroundColor(.red)
+                    }
+                }
+            }
             if (settings.get(PK.vkAccessToken) ?? "").isEmpty {
                 Section {
                     NavigationLink(destination: VkLoginScreen()) {
@@ -107,5 +119,8 @@ private struct MusicSourcesContent: View {
         .environment(\.editMode, .constant(.active))
         .navigationTitle(L("music_sources"))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: Binding(get: { shareLogURL != nil }, set: { if !$0 { shareLogURL = nil } })) {
+            if let u = shareLogURL { ShareSheet(items: [u]) }
+        }
     }
 }

@@ -8,6 +8,7 @@ struct QueueScreen: View {
 
     @State private var removed: (track: Track, index: Int)?
     @State private var undoToken = 0
+    @State private var confirmClear = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,7 +23,18 @@ struct QueueScreen: View {
             if let r = removed { undoBar(r) }
             footer
         }
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .background(AppTheme.rowBackground.ignoresSafeArea())
+        .themedSheet()
+        .alert(isPresented: $confirmClear) {
+            Alert(
+                title: Text(L("ios_clear_queue")),
+                primaryButton: .destructive(Text(L("ios_clear_queue"))) {
+                    player.clearQueue()
+                    presentation.wrappedValue.dismiss()
+                },
+                secondaryButton: .cancel(Text(L("cancel")))
+            )
+        }
     }
 
     private var header: some View {
@@ -38,6 +50,14 @@ struct QueueScreen: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(LPlural("n_song", player.queue.count)).font(.subheadline)
                 Text(formatDuration(ms: player.queue.reduce(0) { $0 + $1.durationMs })).font(.caption.monospacedDigit()).foregroundColor(.secondary)
+            }
+            if !player.queue.isEmpty {
+                Button(action: { confirmClear = true }) {
+                    Image(systemName: "trash")
+                        .frame(width: 40, height: 44)
+                        .foregroundColor(.secondary)
+                }
+                .accessibility(label: Text(L("ios_clear_queue")))
             }
             Button(action: { player.queueLocked.toggle() }) {
                 Image(systemName: player.queueLocked ? "lock.fill" : "lock.open")
@@ -136,6 +156,6 @@ struct QueueScreen: View {
             }
         }
         .padding(.horizontal, 16)
-        .background(Color(.secondarySystemBackground).ignoresSafeArea(edges: .bottom))
+        .background((AppTheme.cardBackground ?? Color(.secondarySystemBackground)).ignoresSafeArea(edges: .bottom))
     }
 }

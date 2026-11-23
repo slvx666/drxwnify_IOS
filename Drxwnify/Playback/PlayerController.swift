@@ -3,6 +3,7 @@ import AVFoundation
 import MediaPlayer
 import Combine
 import UIKit
+import Network
 
 /// Плеер: очередь, `AVQueuePlayer`, фон, экран блокировки (PLAY-001…006, PLAY-014, PLAY-035).
 /// Все изменения состояния — на главном потоке.
@@ -33,6 +34,10 @@ final class PlayerController: NSObject, ObservableObject {
     /// Скорость и «тон вместе со скоростью» (UI-319).
     @Published private(set) var playbackRate: Float = 1
     @Published private(set) var pitchFollowsRate = false
+    /// Краткий статус переключения версии трека («Переключаю на VK…» → «Теперь играет VK»).
+    @Published private(set) var versionStatus: String?
+    /// Краткое уведомление SponsorBlock о пропущенном сегменте.
+    @Published private(set) var sponsorBlockToast: String?
 
     /// Позиция прямо из `AVPlayer` (для пословной подсветки текста).
     var exactPosition: Double {
@@ -73,6 +78,13 @@ final class PlayerController: NSObject, ObservableObject {
     private var lastTick: Date?
     private var historyRecorded = false
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var sponsorSegments: [SponsorBlockManager.Segment] = []
+    private var skippedSponsorStarts: Set<Int> = []
+    private var sponsorTask: Task<Void, Never>?
+    private var pendingVersionSwitch = false
+    private let pathMonitor = NWPathMonitor()
+    private let pathQueue = DispatchQueue(label: "com.drxwnify.player.net")
+    private var hadNetworkFailure = false
 
     init(engine: AudioFallbackEngine, database: AppDatabase, settings: TypedStore) {
         self.engine = engine
@@ -90,6 +102,20 @@ final class PlayerController: NSObject, ObservableObject {
         setupRemoteCommands()
         applySessionCategory()
         restoreQueue()
+        startNetworkWatcher()
+    }
+
+    private func startNetworkWatcher() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            DispatchQueue.main.async {
+                guard let self = self, self.hadNetworkFailure, let c = self.currentIndex, !self.isPlaying, !self.isLoading else { return }
+                self.hadNetworkFailure = false
+                AudioDiagnostics.shared.log("NET", "Network restored — retrying current track")
+                self.load(c, autoplay: true, startAt: self.position, isRetry: true)
+            }
+        }
+        pathMonitor.start(queue: pathQueue)
     }
 
     /// «Играть поверх других приложений» (Android: выключенный `audioFocusEnabled`): на iOS это `.mixWithOthers` —
@@ -389,6 +415,14 @@ final class PlayerController: NSObject, ObservableObject {
         load(c, autoplay: wantsPlay || isPlaying, startAt: position, isRetry: true)
     }
 
+    /// Смена версии с показом статуса «Переключаю на …» → «Теперь играет …».
+    func switchVersion(label: String) {
+        pendingVersionSwitch = true
+        versionStatus = "Переключаю на \(label)…"
+        AudioDiagnostics.shared.log("SWITCH", "Manual version switch -> \(label)")
+        reloadCurrent()
+    }
+
     var audioEngine: AudioFallbackEngine { engine }
 
     /// Прослушивание записано в историю (друзья получают историю).
@@ -481,9 +515,14 @@ final class PlayerController: NSObject, ObservableObject {
                 }
             } catch {
                 if Task.isCancelled { return }
+                let isNetErr = (error as? URLError) != nil
                 let message = PlaybackTrouble.explain(error)
+                AudioDiagnostics.shared.log("FAIL", "\(track.artistNames) — \(track.title): \(message)")
                 await MainActor.run {
                     guard self.currentIndex == index else { return }
+                    if isNetErr { self.hadNetworkFailure = true }
+                    self.pendingVersionSwitch = false
+                    self.versionStatus = nil
                     self.endBackgroundTask()
                     self.fail(message, index: index)
                 }
@@ -496,7 +535,7 @@ final class PlayerController: NSObject, ObservableObject {
         if !audio.stream.headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = audio.stream.headers }
         let item = AVPlayerItem(asset: AVURLAsset(url: audio.stream.url, options: options))
         item.audioTimePitchAlgorithm = pitchFollowsRate ? .varispeed : .spectral
-        if Equalizer.shared.enabled { Equalizer.shared.attach(to: item) }
+        if Equalizer.shared.enabled || abs(Equalizer.shared.stereoBalance) > 0.01 { Equalizer.shared.attach(to: item) }
         return item
     }
 
@@ -511,6 +550,18 @@ final class PlayerController: NSObject, ObservableObject {
         serving = audio.match
         servingStream = audio.stream
         servingLocal = audio.isLocal
+        hadNetworkFailure = false
+        let srcName = audio.isLocal ? L("ios_downloaded") : audio.match.provider.displayName
+        AudioDiagnostics.shared.log("PLAY", "\(current?.artistNames ?? "") — \(current?.title ?? ""): \(srcName) (\(audio.stream.bitrate / 1000) kbps)")
+        if pendingVersionSwitch {
+            pendingVersionSwitch = false
+            versionStatus = "Теперь играет: \(srcName)"
+            let mark = versionStatus
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                if self?.versionStatus == mark { self?.versionStatus = nil }
+            }
+        }
+        loadSponsorBlock(for: audio)
         isLoading = item.status != .readyToPlay
         measureBitrateIfNeeded(audio)
         itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
@@ -812,9 +863,41 @@ final class PlayerController: NSObject, ObservableObject {
         }
     }
 
+    private func loadSponsorBlock(for audio: ResolvedAudio) {
+        sponsorTask?.cancel()
+        sponsorSegments = []
+        skippedSponsorStarts.removeAll()
+        guard audio.match.provider == .YOUTUBE, (settings.get(PK.sponsorBlockEnabled) ?? false) else { return }
+        let videoId = audio.match.trackId
+        let categories = SponsorBlockManager.activeCategories(settings: settings)
+        guard !categories.isEmpty else { return }
+        sponsorTask = Task { [weak self] in
+            let segs = await SponsorBlockManager.shared.fetchSegments(videoId: videoId, categories: categories)
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard let self = self, self.serving?.trackId == videoId else { return }
+                self.sponsorSegments = segs
+            }
+        }
+    }
+
     private func tick(_ seconds: Double) {
         guard currentItem != nil, seconds.isFinite else { return }
         position = seconds
+        if isPlaying, !sponsorSegments.isEmpty,
+           let seg = SponsorBlockManager.shared.segmentToSkip(at: seconds, in: sponsorSegments),
+           !skippedSponsorStarts.contains(seg.startMs) {
+            skippedSponsorStarts.insert(seg.startMs)
+            seek(to: seg.endSeconds)
+            if settings.get(PK.sponsorBlockShowToast) ?? true {
+                let catTitle = L(SponsorBlockManager.localizationKey(for: seg.category))
+                let toast = L("sponsorblock_segment_skipped", catTitle)
+                sponsorBlockToast = toast
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                    if self?.sponsorBlockToast == toast { self?.sponsorBlockToast = nil }
+                }
+            }
+        }
         let now = Date()
         if isPlaying, let last = lastTick {
             let d = now.timeIntervalSince(last)

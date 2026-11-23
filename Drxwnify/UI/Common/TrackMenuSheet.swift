@@ -35,6 +35,7 @@ struct TrackMenuSheet: View {
     @State private var exportURLs: [URL] = []
     @State private var showEq = false
     @State private var showClip = false
+    @State private var showSpectrum = false
 
     var body: some View {
         ScrollView {
@@ -58,6 +59,7 @@ struct TrackMenuSheet: View {
                     item(L(likeKey), isLiked ? "heart.slash" : "heart") { likes.toggle(track) }
                     item(L("add_to_playlist"), "text.badge.plus") { close(then: addToPlaylist) }
                     item(L("track_info"), "info.circle", subtitle: L("details_desc")) { showInfo = true }
+                    item(L("spectrum_full"), "waveform.path.ecg") { showSpectrum = true }
                     item(L("share"), "arrowshape.turn.up.right") { sending = true }
                     item(L("video_clip_download"), "film", subtitle: L("video_clip_download_desc")) { showClip = true }
                 }
@@ -114,7 +116,7 @@ struct TrackMenuSheet: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 20)
         }
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .background(AppTheme.rowBackground.ignoresSafeArea())
         .sheet(isPresented: $sending) {
             SendTracksSheet(tracks: [track], addToPlaylist: addToPlaylist.map { add in { close(then: add) } })
                 .environmentObject(env).environmentObject(downloads)
@@ -122,19 +124,22 @@ struct TrackMenuSheet: View {
                 .modifier(ThemedRoot(theme: AppTheme.current))
         }
         .background(EmptyView().sheet(isPresented: $showInfo) {
-            TrackInfoScreen(track: track, isCurrent: isCurrent).environmentObject(player).environmentObject(downloads)
+            TrackInfoScreen(track: track, isCurrent: isCurrent).environmentObject(player).environmentObject(downloads).themedSheet()
+        })
+        .background(EmptyView().sheet(isPresented: $showSpectrum) {
+            SpectrumSheet(track: track).environmentObject(downloads).environmentObject(player).themedSheet()
         })
         .background(EmptyView().sheet(isPresented: $showAudio) {
-            AudioControlSheet().environmentObject(player).modifier(MediumSheet())
+            AudioControlSheet().environmentObject(player).themedSheet().modifier(MediumSheet())
         })
         .background(EmptyView().sheet(isPresented: $showClip) {
-            VideoClipSheet(track: track)
+            VideoClipSheet(track: track).themedSheet()
         })
         .background(EmptyView().sheet(isPresented: $showEq) {
-            EqualizerSheet().environmentObject(player)
+            EqualizerSheet().environmentObject(player).themedSheet()
         })
         .background(EmptyView().sheet(isPresented: $showVersion) {
-            SourcePickerScreen().environmentObject(env).environmentObject(player)
+            SourcePickerScreen().environmentObject(env).environmentObject(player).themedSheet()
         })
         .background(EmptyView().sheet(isPresented: Binding(get: { !exportURLs.isEmpty }, set: { if !$0 { exportURLs = [] } })) {
             ExportToFiles(urls: exportURLs)
@@ -235,7 +240,7 @@ struct TrackMenuSheet: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground))
+            .background(AppTheme.cardBackground ?? Color(.secondarySystemBackground))
         }
         .buttonStyle(PlainButtonStyle())
     }
@@ -319,23 +324,43 @@ struct TrackMoreButton: View {
 /// «Контроль аудио» (UI-319): скорость, и меняется ли тон вместе с ней.
 struct AudioControlSheet: View {
     @EnvironmentObject private var player: PlayerController
+    @ObservedObject private var eq = Equalizer.shared
     @Environment(\.presentationMode) private var presentation
 
     var body: some View {
         NavigationView {
             Form {
+                Section(header: Text(L("volume"))) {
+                    AimpVolumeBar()
+                }
                 Section(header: Text(L("speed")), footer: Text(String(format: "%.2fx", Double(player.playbackRate)))) {
                     Slider(value: Binding(get: { Double(player.playbackRate) }, set: { v in player.setRate(Float((v * 20).rounded() / 20)) }),
                            in: 0.5...2.0)
+                }
+                Section(header: Text(L("stereo_balance"))) {
+                    HStack(spacing: 8) {
+                        Text(L("stereo_left_short")).font(.caption2).foregroundColor(.secondary)
+                        Slider(value: Binding(
+                            get: { Double(eq.stereoBalance) },
+                            set: { v in
+                                let snapped = abs(v) < 0.05 ? 0 : (v * 20).rounded() / 20
+                                eq.stereoBalance = Float(snapped)
+                                player.applyEqualizer()
+                            }
+                        ), in: -1.0...1.0)
+                        Text(L("stereo_right_short")).font(.caption2).foregroundColor(.secondary)
+                    }
                 }
                 Section {
                     Toggle(L("tempo_and_pitch"), isOn: Binding(get: { player.pitchFollowsRate }, set: { player.setPitchFollowsRate($0) }))
                     Button(L("reset")) {
                         player.setRate(1)
                         player.setPitchFollowsRate(false)
+                        eq.stereoBalance = 0
                     }
                 }
             }
+            .themedList()
             .navigationTitle(L("advanced"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(trailing: Button(L("close")) { presentation.wrappedValue.dismiss() })

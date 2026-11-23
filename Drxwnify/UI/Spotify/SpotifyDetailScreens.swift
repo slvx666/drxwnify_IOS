@@ -48,22 +48,52 @@ struct SpotifyPlaylistScreen: View {
     }
 }
 
-/// «Любимые треки» аккаунта (UI-042).
+/// «Любимые треки» аккаунта (UI-042) с фильтром Скачанные / Не скачанные (Android 1.1.0+).
 struct SpotifyLikedSongsScreen: View {
+    enum DownloadFilter: String, CaseIterable {
+        case all, downloaded, notDownloaded
+    }
+
     @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var downloads: DownloadManager
     @StateObject private var tracks = PagedLoader<SpotifyPlaylistTrack>()
+    @State private var filter: DownloadFilter = .all
+
+    private var filteredTracks: [SpotifyTrack] {
+        let all = tracks.items.map { $0.track }
+        switch filter {
+        case .all: return all
+        case .downloaded: return all.filter { downloads.isDownloaded(FallbackIds.of($0.id)) }
+        case .notDownloaded: return all.filter { !downloads.isDownloaded(FallbackIds.of($0.id)) }
+        }
+    }
+
+    private var filterChips: [ChipBar.Item] {
+        [
+            ChipBar.Item(id: DownloadFilter.all.rawValue, title: L("download_filter_all")),
+            ChipBar.Item(id: DownloadFilter.downloaded.rawValue, title: L("download_filter_downloaded")),
+            ChipBar.Item(id: DownloadFilter.notDownloaded.rawValue, title: L("download_filter_not_downloaded")),
+        ]
+    }
 
     var body: some View {
-        List {
+        let shown = filteredTracks
+        return List {
             if tracks.total > 0 {
-                Text(LPlural("n_song", tracks.total))
+                Text(LPlural("n_song", filter == .all ? tracks.total : shown.count))
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .listRowBackground(Color.clear)
             }
-            PlayShuffleRow(tracks: tracks.items.map { $0.track }, queueTitle: L("liked_songs"))
-            ForEach(Array(tracks.items.enumerated()), id: \.offset) { i, item in
-                SpotifyTrackRow(track: item.track, context: tracks.items.map { $0.track }, index: i, queueTitle: L("liked_songs"))
+            ChipBar(items: filterChips, selected: filter.rawValue, horizontalPadding: 0) { picked in
+                if let f = DownloadFilter(rawValue: picked) { filter = f }
+            }
+            .frame(height: 40)
+            .listRowBackground(Color.clear)
+
+            PlayShuffleRow(tracks: shown, queueTitle: L("liked_songs"))
+            ForEach(Array(shown.enumerated()), id: \.offset) { i, track in
+                SpotifyTrackRow(track: track, context: shown, index: i, queueTitle: L("liked_songs"))
             }
             LoadStatusRow(isLoading: tracks.isLoading, error: tracks.error, retry: { load(force: true) })
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
@@ -255,13 +285,13 @@ struct SpotifyArtistScreen: View {
             Button(action: { if let close = onClose { close() } else { presentation.wrappedValue.dismiss() } }) {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
                     .frame(width: 38, height: 38)
-                    .background(Circle().fill(Color.black.opacity(0.35)))
+                    .adaptiveGlassCircle(classicFill: Color.black.opacity(0.35))
             }
             Spacer()
             ShareLinkButton(text: AppLinks.shareText(.artist, id: artistId, title: loader.value?.artist.name ?? name, by: nil))
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 38, height: 38)
-                .background(Circle().fill(Color.black.opacity(0.35)))
+                .adaptiveGlassCircle(classicFill: Color.black.opacity(0.35))
         }
         .foregroundColor(.white)
         .padding(.horizontal, 12)
@@ -506,7 +536,7 @@ struct AlbumButtonsRow: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundColor(Color(.systemBackground))
-                    .background(Capsule().fill(Color.accentColor))
+                    .adaptiveGlassCapsule(tint: Color.accentColor)
             }
             .buttonStyle(PlainButtonStyle())
             if done == tracks.count && !tracks.isEmpty && active == 0 {

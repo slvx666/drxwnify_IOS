@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Мини-плеер над навигацией (UI-051): тап разворачивает полный плеер, свайп в стороны листает треки.
+/// На iOS 26+ (`.accessory`) сохранены ВСЕ кнопки Android/классического мини-плеера (подписка, загрузка, лайк).
 struct MiniPlayerView: View {
     enum Style { case classic, accessory }
 
@@ -17,7 +18,7 @@ struct MiniPlayerView: View {
         let _ = RenderCount.hit("mini")
         if player.current == nil {
             if style == .accessory {
-                Text(L("mini_player_nothing")).font(.subheadline).foregroundColor(.secondary)
+                EmptyView()
             }
         } else {
             switch style {
@@ -32,12 +33,20 @@ struct MiniPlayerView: View {
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
             case .accessory:
-                row.padding(.horizontal, 8)
+                row
+                    .cappedDynamicType(.large)
+                    .padding(.horizontal, 10)
             }
         }
     }
 
-    /// Кольцо прогресса: перерисовывается только оно (позиция — в `PlaybackClock`).
+    private var actionSize: CGFloat {
+        if style == .accessory {
+            return UIMetrics.isNarrow ? 28 : 32
+        }
+        return circleSide
+    }
+
     private struct ProgressRing: View {
         @ObservedObject var clock: PlaybackClock
         let duration: Double
@@ -51,7 +60,6 @@ struct MiniPlayerView: View {
         }
     }
 
-    /// Как на Android: круглая обложка с кольцом прогресса, по центру — пауза/играть.
     private var playDisc: some View {
         let side: CGFloat = style == .classic ? (UIMetrics.isNarrow ? 44 : 52) : 36
         let inner: CGFloat = side - 6
@@ -74,7 +82,8 @@ struct MiniPlayerView: View {
     }
 
     private var row: some View {
-        HStack(spacing: UIMetrics.isNarrow ? 6 : 10) {
+        let rowSpacing: CGFloat = style == .accessory ? 6 : (UIMetrics.isNarrow ? 6 : 10)
+        return HStack(spacing: rowSpacing) {
             playDisc
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -88,11 +97,8 @@ struct MiniPlayerView: View {
                 }
                 Spacer(minLength: 0)
             }
-            // Во всю высоту плашки: раньше полосы сверху и снизу от текста нажатия не ловили.
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            // Один жест на нажатие и смахивание: обычное нажатие срывалось, если палец сдвигался больше чем на 10 pt
-            // (по журналу — часто), теперь сдвиг до 24 pt — всё ещё нажатие.
             .gesture(DragGesture(minimumDistance: 0).onEnded { g in
                 let dx = g.translation.width, dy = g.translation.height
                 if abs(dx) < 24 && abs(dy) < 24 {
@@ -105,17 +111,30 @@ struct MiniPlayerView: View {
                 }
             })
 
-            if style == .classic {
-                FollowArtistButton(artistId: player.current?.artists.first?.id)
+            HStack(spacing: style == .accessory ? 4 : 6) {
+                FollowArtistButton(artistId: player.current?.artists.first?.id, size: actionSize, bordered: style == .classic)
                 downloadButton
-                Button(action: toggleLike) { circleLabel(isLiked ? "heart.fill" : "heart", tint: isLiked ? .red : .primary) }
-                    .accessibility(label: Text(L("like"))).accessibility(addTraits: isLiked ? .isSelected : [])
-            } else {
-                Button(action: toggleLike) { Image(systemName: isLiked ? "heart.fill" : "heart").foregroundColor(isLiked ? .red : .primary) }
-                    .accessibility(label: Text(L("like"))).accessibility(addTraits: isLiked ? .isSelected : [])
+                Button(action: toggleLike) {
+                    miniActionLabel(isLiked ? "heart.fill" : "heart", tint: isLiked ? .red : .primary)
+                }
+                .buttonStyle(PlainButtonStyle())
+                .accessibility(label: Text(L("like")))
+                .accessibility(addTraits: isLiked ? .isSelected : [])
             }
         }
         .foregroundColor(.primary)
+    }
+
+    private func miniActionLabel(_ symbol: String, tint: Color) -> some View {
+        let iconSize: CGFloat = style == .accessory ? 14 : 15
+        return Image(systemName: symbol)
+            .font(.system(size: iconSize, weight: .semibold))
+            .foregroundColor(tint)
+            .frame(width: actionSize, height: actionSize)
+            .overlay(
+                Circle().stroke(Color.secondary.opacity(style == .classic ? 0.35 : 0.0), lineWidth: 1)
+            )
+            .contentShape(Circle())
     }
 
     private var isLiked: Bool { player.current.map(likes.isLiked) ?? false }
@@ -130,49 +149,57 @@ struct MiniPlayerView: View {
         if let t = player.current {
             switch downloads.states[t.id] {
             case .done:
-                Button(action: { downloads.remove([t.id]) }) { circleLabel("arrow.down.circle.fill", tint: .accentColor) }
+                Button(action: { downloads.remove([t.id]) }) { miniActionLabel("arrow.down.circle.fill", tint: .accentColor) }
+                    .buttonStyle(PlainButtonStyle())
                     .accessibility(label: Text(L("remove_download")))
             case .downloading(let p):
                 Button(action: { downloads.cancel(t.id) }) {
                     ZStack {
-                        circleLabel("xmark", tint: .secondary)
+                        miniActionLabel("xmark", tint: .secondary)
                         Circle().trim(from: 0, to: CGFloat(p)).stroke(Color.accentColor, lineWidth: 2)
-                            .rotationEffect(.degrees(-90)).frame(width: circleSide, height: circleSide)
+                            .rotationEffect(.degrees(-90)).frame(width: actionSize, height: actionSize)
                     }
                 }
+                .buttonStyle(PlainButtonStyle())
             case .queued, .resolving:
-                Button(action: { downloads.cancel(t.id) }) { circleLabel("xmark", tint: .secondary) }
+                Button(action: { downloads.cancel(t.id) }) { miniActionLabel("xmark", tint: .secondary) }
+                    .buttonStyle(PlainButtonStyle())
             default:
-                Button(action: { downloads.download([t]) }) { circleLabel("arrow.down.to.line", tint: .primary) }
+                Button(action: { downloads.download([t]) }) { miniActionLabel("arrow.down.to.line", tint: .primary) }
+                    .buttonStyle(PlainButtonStyle())
                     .accessibility(label: Text(L("action_download")))
             }
         }
     }
 }
 
-/// Сторона кружка-кнопки мини-плеера: 34 pt на узком экране.
 var circleSide: CGFloat { UIMetrics.isNarrow ? 34 : 40 }
 
-/// Кружок-кнопка мини-плеера (обводка, как на Android).
-func circleLabel(_ symbol: String, tint: Color) -> some View {
+func circleLabel(_ symbol: String, tint: Color, side: CGFloat = circleSide, bordered: Bool = true) -> some View {
     Image(systemName: symbol)
-        .font(.system(size: 15, weight: .semibold))
+        .font(.system(size: side < 34 ? 14 : 15, weight: .semibold))
         .foregroundColor(tint)
-        .frame(width: circleSide, height: circleSide)
-        .overlay(Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 1))
+        .frame(width: side, height: side)
+        .overlay(Circle().stroke(Color.secondary.opacity(bordered ? 0.35 : 0), lineWidth: 1))
+        .contentShape(Circle())
 }
 
-/// Подписка на исполнителя играющего трека (значок человека в мини-плеере Android).
 struct FollowArtistButton: View {
     let artistId: String?
+    var size: CGFloat = circleSide
+    var bordered: Bool = true
     private var env: AppEnvironment { AppEnvironment.shared }
     @State private var following: Bool?
     private static var cache: [String: Bool] = [:]
 
     var body: some View {
         Button(action: toggle) {
-            circleLabel(following == true ? "person.fill.checkmark" : "person", tint: following == true ? .accentColor : .primary)
+            circleLabel(following == true ? "person.fill.checkmark" : "person",
+                        tint: following == true ? .accentColor : .primary,
+                        side: size,
+                        bordered: bordered)
         }
+        .buttonStyle(PlainButtonStyle())
         .disabled(artistId == nil || following == nil)
         .opacity(artistId == nil ? 0.4 : 1)
         .onAppear(perform: load)
@@ -212,7 +239,6 @@ struct FollowArtistButton: View {
     }
 }
 
-/// Размытие UIKit: `Material` в SwiftUI есть только с iOS 15.
 struct BlurView: UIViewRepresentable {
     let style: UIBlurEffect.Style
 

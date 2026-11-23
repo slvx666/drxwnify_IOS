@@ -1,18 +1,61 @@
 import SwiftUI
 import UIKit
 
-/// Горизонтальный ряд фильтров-«капсул» на UIKit.
-///
-/// На SwiftUI (`ScrollView(.horizontal)` + `Button`) на iOS 16 нажатия в таком ряду массово терялись: журнал касаний
-/// показал, что палец попадал точно в капсулу, главный поток был свободен, но жест кнопки SwiftUI к касанию даже не
-/// подключался — фильтры поиска срабатывали с десятой попытки. UIKit-нажатие на прокрутке срабатывает надёжно.
-struct ChipBar: UIViewRepresentable {
-    struct Item: Equatable {
+/// Горизонтальный ряд фильтров-«капсул»:
+/// - **iOS 26+**: нативный Liquid Glass (`AdaptiveGlassContainer` + интерактивные стеклянные капсулы).
+/// - **iOS 14–25**: проверенная UIKit-реализация (`UIScrollView` + `UITapGestureRecognizer`).
+struct ChipBar: View {
+    struct Item: Equatable, Identifiable {
         let id: String
         let title: String
     }
 
     let items: [Item]
+    let selected: String?
+    var height: CGFloat = 34
+    var horizontalPadding: CGFloat = 16
+    var onSelect: (String) -> Void
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                AdaptiveGlassContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(items) { item in
+                            let isSelected = item.id == selected
+                            Button(action: {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                onSelect(item.id)
+                            }) {
+                                Text(item.title)
+                                    .font(AppTheme.current.monospaced
+                                          ? .system(.subheadline, design: .monospaced).weight(.medium)
+                                          : .subheadline.weight(.medium))
+                                    .foregroundColor(isSelected ? Color(.systemBackground) : .primary)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: height)
+                                    .adaptiveGlassCapsule(tint: isSelected ? Color.accentColor : nil, interactive: true)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        }
+                    }
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, 2)
+                }
+            }
+        } else {
+            ClassicUIKitChipBar(items: items, selected: selected, height: height, horizontalPadding: horizontalPadding, onSelect: onSelect)
+        }
+        #else
+        ClassicUIKitChipBar(items: items, selected: selected, height: height, horizontalPadding: horizontalPadding, onSelect: onSelect)
+        #endif
+    }
+}
+
+private struct ClassicUIKitChipBar: UIViewRepresentable {
+    let items: [ChipBar.Item]
     let selected: String?
     var height: CGFloat = 34
     var horizontalPadding: CGFloat = 16
@@ -53,20 +96,17 @@ struct ChipBar: UIViewRepresentable {
 
     final class Coordinator: NSObject {
         weak var stack: UIStackView?
-        var items: [Item] = []
+        var items: [ChipBar.Item] = []
         var chips: [UILabel] = []
         var onSelect: (String) -> Void = { _ in }
 
-        /// Капсулы — просто подписи; нажатие ловит один `UITapGestureRecognizer` на всей прокрутке. Так ряд листается,
-        /// даже если палец лёг на капсулу (с `UIButton` прокрутка с капсулы не начиналась — журнал 0.12.9), а сдвиг
-        /// пальца отменяет нажатие сам.
         func attach(_ scroll: UIScrollView) {
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
             tap.cancelsTouchesInView = false
             scroll.addGestureRecognizer(tap)
         }
 
-        func rebuild(_ items: [Item], height: CGFloat) {
+        func rebuild(_ items: [ChipBar.Item], height: CGFloat) {
             self.items = items
             chips.forEach { $0.removeFromSuperview() }
             chips = items.map { item in
@@ -99,7 +139,6 @@ struct ChipBar: UIViewRepresentable {
 
         @objc private func tapped(_ g: UITapGestureRecognizer) {
             guard g.state == .ended else { return }
-            // Ближайшая капсула по горизонтали: промах в щель между ними тоже засчитывается соседней.
             var best: (Int, CGFloat)?
             for (i, l) in chips.enumerated() {
                 let x = g.location(in: l).x
@@ -115,7 +154,6 @@ struct ChipBar: UIViewRepresentable {
     }
 }
 
-/// Подпись с отступами слева и справа — капсула фильтра.
 private final class PaddedLabel: UILabel {
     var inset: CGFloat = 16
     override var intrinsicContentSize: CGSize {

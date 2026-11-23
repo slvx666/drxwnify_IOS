@@ -176,6 +176,12 @@ struct PlayerSettingsScreen: View {
             SourcePickSection(settings: settings)
             Section(header: Text(L("player"))) {
                 NavigationLink(destination: MusicSourcesScreen()) { Text(L("music_sources")) }
+                NavigationLink(destination: EqualizerSheet().environmentObject(player)) { Text(L("equalizer")) }
+                NavigationLink(destination: SponsorBlockSettingsScreen(settings: settings)) { Text(L("sponsorblock")) }
+                PrefToggle(title: L("skip_silence"), subtitle: L("skip_silence_desc"), key: PK.skipSilence, defaultValue: false, settings: settings)
+                if settings.get(PK.skipSilence) ?? false {
+                    PrefToggle(title: L("skip_silence_instant"), subtitle: L("skip_silence_instant_desc"), key: PK.skipSilenceInstant, defaultValue: false, settings: settings)
+                }
                 Stepper(value: Binding(get: { Int(settings.get(PK.historyDuration) ?? 30) },
                                        set: { settings.set(PK.historyDuration, Float($0)) }), in: 5...240, step: 5) {
                     HStack {
@@ -617,7 +623,18 @@ struct AboutScreen: View {
                     Button(L("retry")) { checker.check() }
                 }
             }
+            Section(header: Text(L("about_qr_title")), footer: Text(L("about_qr_hint"))) {
+                HStack {
+                    Spacer()
+                    QRCodeView(text: UpdateChecker.releasesPage.absoluteString, size: 164)
+                    Spacer()
+                }
+                .padding(.vertical, 6)
+            }
             Section {
+                NavigationLink(destination: ChangelogScreen()) {
+                    Label(L("changelog"), systemImage: "doc.text")
+                }
                 Button(action: { UIApplication.shared.open(UpdateChecker.releasesPage) }) {
                     Label("GitHub", systemImage: "link")
                 }
@@ -806,6 +823,52 @@ struct YouTubeMusicInfoScreen: View {
         .listStyle(InsetGroupedListStyle())
         .listMiniPlayerSpace()
         .navigationTitle("YouTube Music")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+// MARK: - Список изменений (Android `ChangelogScreen.kt`)
+
+struct ChangelogScreen: View {
+    private let entries: [(String, String)] = [
+        ("2.3.0", L("changelog_2_3_0")),
+        ("2.2.5", L("changelog_2_2_5")),
+        ("2.2.4", L("changelog_2_2_4")),
+        ("2.2.3", L("changelog_2_2_3")),
+        ("2.2.2", L("changelog_2_2_2")),
+        ("2.2.1", L("changelog_2_2_1")),
+        ("2.2.0", L("changelog_2_2_0")),
+        ("2.1.5", L("changelog_2_1_5")),
+        ("2.1.4", L("changelog_2_1_4")),
+        ("2.1.2", L("changelog_2_1_2")),
+        ("2.1.0", L("changelog_2_1_0")),
+        ("2.0.2", L("changelog_2_0_2")),
+        ("2.0.1", L("changelog_2_0_1")),
+        ("2.0.0", L("changelog_2_0_0")),
+        ("1.6.0", L("changelog_1_6_0")),
+        ("1.5.0", L("changelog_1_5_0")),
+        ("1.4.0", L("changelog_1_4_0")),
+        ("1.3.0", L("changelog_1_3_0")),
+        ("1.1.0", L("changelog_1_1_0")),
+        ("1.0.0", L("changelog_1_0_0")),
+    ]
+
+    var body: some View {
+        List { ThemedRows {
+            ForEach(entries.filter { !$0.1.isEmpty && !$0.1.hasPrefix("changelog_") }, id: \.0) { version, text in
+                Section(header: Text("v\(version)")) {
+                    Text(text)
+                        .font(.footnote)
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
+        }}
+        .themedList()
+        .listStyle(InsetGroupedListStyle())
+        .navigationTitle(L("changelog"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

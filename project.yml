@@ -27,6 +27,11 @@ targets:
     platform: iOS
     sources:
       - path: Drxwnify
+        excludes:
+          - Resources/YouTube
+      - path: Drxwnify/Resources/YouTube
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GRDB
         product: GRDB
@@ -45,6 +50,7 @@ targets:
         UILaunchScreen: {}
         UIFileSharingEnabled: true
         NSPhotoLibraryAddUsageDescription: "Сохранять обложки и клипы в «Фото»"
+        NSMicrophoneUsageDescription: "Распознавание музыки по звуку вокруг"
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleIcons:
           CFBundlePrimaryIcon:

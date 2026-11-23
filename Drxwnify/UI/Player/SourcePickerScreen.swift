@@ -1,7 +1,6 @@
 import SwiftUI
 
 /// «Выбрать источник звука»: все версии текущего трека во всех включённых источниках.
-/// Выбранная вручную версия запоминается для трека без срока (CRITICAL §2.4, п. 2).
 struct SourcePickerScreen: View {
     @EnvironmentObject private var player: PlayerController
     @Environment(\.presentationMode) private var presentation
@@ -12,7 +11,7 @@ struct SourcePickerScreen: View {
 
     var body: some View {
         NavigationView {
-            List {
+            List { ThemedRows {
                 Section(footer: Text(L("audio_source_choose_desc"))) {
                     if let m = player.serving {
                         Text(L("audio_source_current", "\(m.provider.displayName) · \(m.artist) — \(m.title)"))
@@ -48,13 +47,15 @@ struct SourcePickerScreen: View {
                         }
                     }
                 }
-            }
+            }}
+            .themedList()
             .listStyle(InsetGroupedListStyle())
             .navigationTitle(L("audio_source_choose"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(leading: Button(L("close")) { presentation.wrappedValue.dismiss() })
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .themedSheet()
         .onAppear(perform: load)
     }
 
@@ -91,7 +92,7 @@ struct SourcePickerScreen: View {
         Task {
             await engine.selectManually(q, v)
             await MainActor.run {
-                player.reloadCurrent()
+                player.switchVersion(label: v.provider.displayName)
                 presentation.wrappedValue.dismiss()
             }
         }
@@ -104,7 +105,7 @@ struct SourcePickerScreen: View {
         Task {
             await engine.clearManualSelection(q)
             await MainActor.run {
-                player.reloadCurrent()
+                player.switchVersion(label: L("audio_source_auto"))
                 presentation.wrappedValue.dismiss()
             }
         }
