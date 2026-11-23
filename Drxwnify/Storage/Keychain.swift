@@ -22,6 +22,11 @@ enum Keychain {
         return out as? Data
     }
 
+    static func string(_ account: String) -> String? {
+        guard let d = data(account) else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
     @discardableResult
     static func set(_ data: Data, for account: String) -> Bool {
         let query = baseQuery(account)
@@ -37,6 +42,12 @@ enum Keychain {
             return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
         return status == errSecSuccess
+    }
+
+    @discardableResult
+    static func set(_ string: String, for account: String) -> Bool {
+        guard let d = string.data(using: .utf8) else { return false }
+        return set(d, for: account)
     }
 
     @discardableResult

@@ -308,7 +308,7 @@ struct IntegrationsScreen: View {
                                YandexAccountScreen(settings: settings))
                 integrationRow(L("vk_music"), "music.note.house", L("integration_vk_description"), connected: vkLinked,
                                VkAccountScreen(settings: settings))
-                integrationRow("YouTube Music", "play.rectangle", L("integration_youtube_description"), connected: false, YouTubeMusicInfoScreen())
+                integrationRow("YouTube Music", "play.rectangle", L("integration_youtube_description"), connected: YouTubeAuth.isLoggedIn, YouTubeLoginScreen())
                 integrationRow("SoundCloud", "cloud", L("integration_soundcloud_description"), connected: false, SoundCloudImportScreen())
                 integrationRow("Last.fm", "dot.radiowaves.up.forward", L("ios_lastfm_genres_desc"), connected: lastfmLinked,
                                LastFMSettingsScreen(settings: settings))
@@ -800,32 +800,7 @@ struct SourcePickSection: View {
     }
 }
 
-/// «YouTube Music»: вход в Google-аккаунт на iOS не сделан (владелец решил, что пока не нужен) — объясняем, что тут
-/// было бы, и ведём в предложку, чтобы попросить.
-struct YouTubeMusicInfoScreen: View {
-    var body: some View {
-        List { ThemedRows {
-            Section(footer: Text(L("ios_ytm_info_footer"))) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundColor(.red)
-                    Text(L("ios_ytm_info_title")).font(.headline)
-                    Text(L("ios_ytm_info_body")).font(.subheadline).foregroundColor(.secondary)
-                }
-                .padding(.vertical, 6)
-            }
-            Section {
-                NavigationLink(destination: SuggestionsScreen()) {
-                    Label(L("ios_ytm_info_ask"), systemImage: "envelope")
-                }
-            }
-        }}
-        .themedList()
-        .listStyle(InsetGroupedListStyle())
-        .listMiniPlayerSpace()
-        .navigationTitle("YouTube Music")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
+/// Экран «YouTube Music» заменён на полноценный `YouTubeLoginScreen` с авторизацией и профилем.
 
 
 // MARK: - Список изменений (Android `ChangelogScreen.kt`)

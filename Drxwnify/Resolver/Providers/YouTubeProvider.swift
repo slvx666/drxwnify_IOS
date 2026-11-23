@@ -36,6 +36,14 @@ final class YouTubeProvider: AudioProvider {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
+        if url.contains("youtubei/v1") && YouTubeAuth.isLoggedIn {
+            if request.value(forHTTPHeaderField: "Cookie") == nil, let c = YouTubeAuth.cookies {
+                request.setValue(c, forHTTPHeaderField: "Cookie")
+            }
+            if request.value(forHTTPHeaderField: "Authorization") == nil, let a = YouTubeAuth.authorizationHeader {
+                request.setValue(a, forHTTPHeaderField: "Authorization")
+            }
+        }
         request.httpBody = JSON.data(body)
         let r = try await HTTP.send(request)
         guard r.isSuccess, let o = JSON.object(r.data) else { throw Failure(message: "YouTube HTTP \(r.status)") }
@@ -137,7 +145,9 @@ final class YouTubeProvider: AudioProvider {
             var videos: [Int: (Int, URL)] = [:]
             var audio: (Int, URL)?
             for f in data.objects("adaptiveFormats") {
-                guard let mime = f.str("mimeType"), let s = f.str("url"), let url = URL(string: s) else { continue }
+                guard let mime = f.str("mimeType"), let s = f.str("url") else { continue }
+                let clean = await YouTubeJsSolver.shared.transformNParamInUrl(s)
+                guard let url = URL(string: clean) else { continue }
                 let bitrate = f.int("bitrate") ?? 0
                 if mime.hasPrefix("video/mp4") && mime.contains("avc1"), let h = f.int("height") {
                     if videos[h] == nil || bitrate > videos[h]!.0 { videos[h] = (bitrate, url) }
@@ -275,6 +285,9 @@ final class YouTubeProvider: AudioProvider {
     /// VISIONOS — единственный, что отдаёт файл целиком; дальше ANDROID_VR 1.65.10 (закреп yt-dlp) и старый 1.61.48.
     /// TVHTML5 и WEB_CREATOR требуют входа и шифра, IOS/IPADOS отдают только ~1 МиБ — их нет.
     static let clients: [Client] = [
+        Client(name: "WEB_REMIX", version: remixVersion, id: "67", userAgent: webUA),
+        Client(name: "MWEB", version: "2.20240105.01.00", id: "65",
+               userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"),
         Client(name: "VISIONOS", version: "0.1", id: "101",
                userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
                osName: "visionOS", osVersion: "1.3.21O771", deviceMake: "Apple", deviceModel: "RealityDevice14,1"),
@@ -299,6 +312,7 @@ final class YouTubeProvider: AudioProvider {
     }
 
     private func visitorData() async -> String? {
+        if let saved = YouTubeAuth.savedVisitorData, !saved.isEmpty { return saved }
         if let v = await visitor.get() { return v }
         let body: JSONObject = ["context": ["client": ["clientName": "WEB_REMIX", "clientVersion": Self.remixVersion, "hl": "en", "gl": "US"]],
                                 "browseId": "FEmusic_home"]
@@ -314,10 +328,13 @@ final class YouTubeProvider: AudioProvider {
     /// nil — видео не играет ни одним клиентом (возраст, регион, «не бот» без VPN, только Opus).
     func stream(videoId: String) async throws -> AudioStream? {
         let visitor = await visitorData()
+        let sessionId = YouTubeAuth.savedDataSyncId ?? visitor ?? "visitor_data"
+        let poToken = await YouTubePoToken.getPoToken(videoId: videoId, sessionId: sessionId)
+
         var reasons: [String] = []
         for client in Self.clients {
             do {
-                if let s = try await stream(videoId: videoId, client: client, visitorData: visitor) {
+                if let s = try await stream(videoId: videoId, client: client, visitorData: visitor, poToken: poToken) {
                     Self.lastBlock = nil
                     return s
                 }
@@ -330,7 +347,7 @@ final class YouTubeProvider: AudioProvider {
         return nil
     }
 
-    private func stream(videoId: String, client c: Client, visitorData: String?) async throws -> AudioStream? {
+    private func stream(videoId: String, client c: Client, visitorData: String?, poToken: PoTokenResult?) async throws -> AudioStream? {
         var ctx: JSONObject = ["clientName": c.name, "clientVersion": c.version, "hl": "en", "gl": "US"]
         if let v = c.osName { ctx["osName"] = v }
         if let v = c.osVersion { ctx["osVersion"] = v }
@@ -338,10 +355,13 @@ final class YouTubeProvider: AudioProvider {
         if let v = c.deviceModel { ctx["deviceModel"] = v }
         if let v = c.androidSdkVersion { ctx["androidSdkVersion"] = v }
         if let v = visitorData { ctx["visitorData"] = v }
-        let body: JSONObject = [
+        var body: JSONObject = [
             "context": ["client": ctx],
             "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
         ]
+        if let pot = poToken?.playerRequestPoToken, !pot.isEmpty {
+            body["serviceIntegrityDimensions"] = ["poToken": pot]
+        }
         var headers = ["User-Agent": c.userAgent, "X-YouTube-Client-Name": c.id, "X-YouTube-Client-Version": c.version]
         if let v = visitorData { headers["X-Goog-Visitor-Id"] = v }
         let root = try await post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", body: body, headers: headers, timeout: 8)
@@ -349,17 +369,39 @@ final class YouTubeProvider: AudioProvider {
         guard status == "OK", let data = root.obj("streamingData") else {
             throw Failure(message: status)
         }
-        var best: (JSONObject, Int)?
+        var best: (JSONObject, Int, URL)?
         for f in data.objects("adaptiveFormats") + data.objects("formats") {
-            guard let mime = f.str("mimeType"), mime.hasPrefix("audio/mp4"), let url = f.str("url"), !url.isEmpty else { continue }
+            guard let mime = f.str("mimeType"), mime.hasPrefix("audio/mp4") else { continue }
             // Дорожки дубляжа пропускаем: нужна оригинальная.
             if let track = f.obj("audioTrack"), track.bool("audioIsDefault") == false { continue }
             let bitrate = f.int("bitrate") ?? 0
-            if best == nil || bitrate > best!.1 { best = (f, bitrate) }
+
+            var streamUrl: URL?
+            if let s = f.str("url"), !s.isEmpty {
+                let transformed = await YouTubeJsSolver.shared.transformNParamInUrl(s)
+                streamUrl = URL(string: transformed)
+            } else if let cipher = f.str("signatureCipher") ?? f.str("cipher") {
+                streamUrl = try? await YouTubeJsSolver.shared.deobfuscateStreamUrl(cipher)
+            }
+
+            guard var finalUrl = streamUrl else { continue }
+            if let pot = poToken?.streamingDataPoToken, !pot.isEmpty {
+                let urlStr = finalUrl.absoluteString
+                if !urlStr.contains("&pot=") && !urlStr.contains("?pot=") {
+                    let sep = urlStr.contains("?") ? "&" : "?"
+                    if let withPot = URL(string: urlStr + sep + "pot=\(pot)") {
+                        finalUrl = withPot
+                    }
+                }
+            }
+
+            if best == nil || bitrate > best!.1 {
+                best = (f, bitrate, finalUrl)
+            }
         }
-        guard let (f, bitrate) = best, let s = f.str("url"), let url = URL(string: s) else { return nil }
+        guard let (f, bitrate, resolvedUrl) = best else { return nil }
         let ttl = Double(data.int("expiresInSeconds") ?? 21600)
-        return AudioStream(url: url, mimeType: "audio/mp4", codecs: "mp4a.40.2", bitrate: bitrate,
+        return AudioStream(url: resolvedUrl, mimeType: "audio/mp4", codecs: "mp4a.40.2", bitrate: bitrate,
                            expiresAt: Date().addingTimeInterval(max(600, ttl - 600)), headers: ["User-Agent": c.userAgent])
     }
 }

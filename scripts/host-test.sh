@@ -23,6 +23,10 @@ SOURCES=(
   Drxwnify/Yandex/YandexIds.swift
   Drxwnify/Friends/Secp256k1.swift
   Drxwnify/Friends/Nostr.swift
+  Drxwnify/Storage/Keychain.swift
+  Drxwnify/Resolver/Providers/YouTubeAuth.swift
+  Drxwnify/Resolver/Providers/YouTubeJsSolver.swift
+  Drxwnify/Resolver/Providers/YouTubePoToken.swift
   Drxwnify/Resolver/Providers/YouTubeProvider.swift
   Drxwnify/Resolver/Providers/BandcampProvider.swift
   Drxwnify/Resolver/Providers/AudiusProvider.swift
