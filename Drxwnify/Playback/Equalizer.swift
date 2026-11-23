@@ -62,17 +62,22 @@ final class Equalizer: ObservableObject {
     /// Стереобаланс (-1.0 = левый, 0 = центр, +1.0 = правый).
     @Published var stereoBalance: Float { didSet { save(); publish() } }
 
+    /// Коллбэк при обнаружении тишины длиннее 2 секунд (Android `SilenceDetectorAudioProcessor`).
+    var onLongSilence: (() -> Void)?
+
     private let defaults = UserDefaults.standard
     /// Что читает звуковой поток: включён ли и усиления полос (под замком — пишется с главного потока).
     fileprivate let state = SharedLock(Shared())
 
     fileprivate struct Shared {
         var enabled = false
-    var eqActive = false
-    var leftGain: Double = 1
-    var rightGain: Double = 1
+        var eqActive = false
+        var leftGain: Double = 1
+        var rightGain: Double = 1
         var gains = [Float](repeating: 0, count: 10)
         var balance: Float = 0
+        var skipSilence = false
+        var skipSilenceInstant = false
         var version = 0
     }
 
@@ -82,6 +87,14 @@ final class Equalizer: ObservableObject {
         gains = g.count == Self.frequencies.count ? g.map { Float($0) } : Preset.flat.gains
         stereoBalance = defaults.object(forKey: "stereoBalance") as? Float ?? 0
         publish()
+    }
+
+    func setSilenceSettings(skipSilence: Bool, instant: Bool) {
+        state.withLock { s in
+            s.skipSilence = skipSilence
+            s.skipSilenceInstant = instant
+            s.version += 1
+        }
     }
 
     var matchingPreset: Preset? { Preset.allCases.first { $0.gains == gains } }
@@ -156,6 +169,10 @@ private final class TapContext {
     var eqActive = false
     var leftGain: Double = 1.0
     var rightGain: Double = 1.0
+    var skipSilence = false
+    var skipSilenceInstant = false
+    var consecutiveSilentFrames: Int64 = 0
+    var notifiedSilence = false
     /// Коэффициенты: по полосе b0 b1 b2 a1 a2.
     var coeffs = [Double](repeating: 0, count: 50)
     /// Состояние: [канал][полоса] x1 x2 y1 y2.
@@ -170,7 +187,9 @@ private final class TapContext {
         eqActive = s.enabled && s.gains.contains { $0 != 0 }
         leftGain = s.balance > 0 ? Double(max(0, 1 - s.balance)) : 1
         rightGain = s.balance < 0 ? Double(max(0, 1 + s.balance)) : 1
-        enabled = eqActive || abs(s.balance) > 0.01
+        skipSilence = s.skipSilence
+        skipSilenceInstant = s.skipSilenceInstant
+        enabled = eqActive || abs(s.balance) > 0.01 || skipSilence || skipSilenceInstant
         for (i, f) in Equalizer.frequencies.enumerated() {
             // RBJ «peaking EQ».
             let a = pow(10, Double(s.gains[i]) / 40)
@@ -224,6 +243,8 @@ private let tapPrepare: MTAudioProcessingTapPrepareCallback = { tap, _, format i
     ctx.nonInterleaved = f.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
     ctx.channels = Int(f.mChannelsPerFrame)
     ctx.version = -1
+    ctx.consecutiveSilentFrames = 0
+    ctx.notifiedSilence = false
     for i in ctx.history.indices { ctx.history[i] = 0 }
 }
 
@@ -236,13 +257,48 @@ private let tapProcess: MTAudioProcessingTapProcessCallback = { tap, frames, _, 
     guard ctx.enabled, ctx.isFloat else { return }
     let list = UnsafeMutableAudioBufferListPointer(buffers)
     let n = Int(framesOut.pointee)
+
+    var maxPeak: Float = 0
+
     if ctx.nonInterleaved {
         for (ch, buf) in list.enumerated() {
             guard let data = buf.mData?.assumingMemoryBound(to: Float.self) else { continue }
-            for i in 0..<min(n, Int(buf.mDataByteSize) / 4) { data[i] = Float(ctx.sample(Double(data[i]), channel: ch)) }
+            let count = min(n, Int(buf.mDataByteSize) / 4)
+            for i in 0..<count {
+                let orig = data[i]
+                let absVal = abs(orig)
+                if absVal > maxPeak { maxPeak = absVal }
+                if ctx.eqActive || abs(ctx.leftGain - 1.0) > 0.001 || abs(ctx.rightGain - 1.0) > 0.001 {
+                    data[i] = Float(ctx.sample(Double(orig), channel: ch))
+                }
+            }
         }
     } else if let buf = list.first, let data = buf.mData?.assumingMemoryBound(to: Float.self) {
         let chs = max(1, ctx.channels)
-        for i in 0..<min(n * chs, Int(buf.mDataByteSize) / 4) { data[i] = Float(ctx.sample(Double(data[i]), channel: i % chs)) }
+        let total = min(n * chs, Int(buf.mDataByteSize) / 4)
+        for i in 0..<total {
+            let orig = data[i]
+            let absVal = abs(orig)
+            if absVal > maxPeak { maxPeak = absVal }
+            if ctx.eqActive || abs(ctx.leftGain - 1.0) > 0.001 || abs(ctx.rightGain - 1.0) > 0.001 {
+                data[i] = Float(ctx.sample(Double(orig), channel: i % chs))
+            }
+        }
+    }
+
+    // Детекция тишины (порог -42 dB ~ 0.008)
+    if ctx.skipSilence || ctx.skipSilenceInstant {
+        if maxPeak < 0.008 {
+            ctx.consecutiveSilentFrames += Int64(n)
+            let silentSec = Double(ctx.consecutiveSilentFrames) / ctx.sampleRate
+            if silentSec >= 2.0 && !ctx.notifiedSilence {
+                ctx.notifiedSilence = true
+                let callback = ctx.eq.onLongSilence
+                DispatchQueue.main.async { callback?() }
+            }
+        } else {
+            ctx.consecutiveSilentFrames = 0
+            ctx.notifiedSilence = false
+        }
     }
 }

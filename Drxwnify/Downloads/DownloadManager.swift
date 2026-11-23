@@ -93,9 +93,16 @@ final class DownloadManager: ObservableObject {
 
     var activeCount: Int { queue.count + running.count }
 
+    /// Предупреждение о необходимости VPN при большой очереди (>30 треков).
+    @Published var showVpnWarning = false
+
     // MARK: - Очередь
 
     func download(_ tracks: [Track]) {
+        if tracks.count > 30 && !AudioDiagnostics.shared.isVpnActive() {
+            showVpnWarning = true
+            AudioDiagnostics.shared.log("DOWNLOAD_VPN", "Загрузка \(tracks.count) треков без VPN: рекомендуется включить VPN для стабильной загрузки")
+        }
         for t in tracks where items[t.id] == nil && running[t.id] == nil && !queue.contains(where: { $0.id == t.id }) {
             failures.removeAll { $0.id == t.id }
             queue.append(t)
@@ -233,61 +240,104 @@ final class DownloadManager: ObservableObject {
     }
 }
 
-/// Загрузка обычного файла с прогрессом (iOS 14: без `URLSession.download(for:)`).
-enum FileDownloader {
-    private final class Delegate: NSObject, URLSessionDownloadDelegate {
+/// Менеджер фоновой загрузки через `URLSessionConfiguration.background` (Android `DownloadUtil.kt`).
+final class BackgroundDownloadSessionManager: NSObject, URLSessionDownloadDelegate {
+    static let shared = BackgroundDownloadSessionManager()
+    static let sessionIdentifier = "com.drxwnify.ios.downloads"
+
+    var backgroundCompletionHandler: (() -> Void)?
+
+    private struct ActiveDownload {
         let target: URL
         let progress: (Double) -> Void
-        var continuation: CheckedContinuation<Int, Error>?
-        var status = 0
-
-        init(target: URL, progress: @escaping (Double) -> Void) {
-            self.target = target
-            self.progress = progress
-        }
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-            if totalBytesExpectedToWrite > 0 { progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) }
-        }
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-            status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200...299).contains(status) else { return }
-            try? FileManager.default.removeItem(at: target)
-            try? FileManager.default.moveItem(at: location, to: target)
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            defer { session.finishTasksAndInvalidate() }
-            if let error = error {
-                continuation?.resume(throwing: error)
-            } else if !(200...299).contains(status) {
-                continuation?.resume(throwing: URLError(.badServerResponse))
-            } else {
-                let attrs = try? FileManager.default.attributesOfItem(atPath: target.path)
-                let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
-                continuation?.resume(returning: size)
-            }
-            continuation = nil
-        }
+        let continuation: CheckedContinuation<Int, Error>
     }
 
-    static func download(_ url: URL, headers: [String: String], to target: URL, progress: @escaping (Double) -> Void) async throws -> Int {
+    private var active: [Int: ActiveDownload] = [:]
+    private let lock = NSLock()
+    private lazy var session: URLSession = {
+        let isTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if isTest {
+            return URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        }
+        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    func download(_ url: URL, headers: [String: String], to target: URL, progress: @escaping (Double) -> Void) async throws -> Int {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 60
+        request.timeoutInterval = 120
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
-        let delegate = Delegate(target: target, progress: progress)
-        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         let task = session.downloadTask(with: request)
+        let taskId = task.taskIdentifier
+
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Int, Error>) in
-                delegate.continuation = c
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int, Error>) in
+                lock.lock()
+                active[taskId] = ActiveDownload(target: target, progress: progress, continuation: continuation)
+                lock.unlock()
                 task.resume()
             }
         } onCancel: {
             task.cancel()
         }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        lock.lock()
+        let dl = active[downloadTask.taskIdentifier]
+        lock.unlock()
+        if totalBytesExpectedToWrite > 0 {
+            dl?.progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let taskId = downloadTask.taskIdentifier
+        lock.lock()
+        let dl = active[taskId]
+        lock.unlock()
+        guard let target = dl?.target else { return }
+        try? FileManager.default.removeItem(at: target)
+        try? FileManager.default.moveItem(at: location, to: target)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let taskId = task.taskIdentifier
+        lock.lock()
+        let dl = active.removeValue(forKey: taskId)
+        lock.unlock()
+        guard let dl = dl else { return }
+
+        let statusCode = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+        if let error = error {
+            dl.continuation.resume(throwing: error)
+        } else if !(200...299).contains(statusCode) && statusCode != 0 {
+            dl.continuation.resume(throwing: URLError(.badServerResponse))
+        } else {
+            let attrs = try? FileManager.default.attributesOfItem(atPath: dl.target.path)
+            let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+            dl.continuation.resume(returning: size)
+        }
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async {
+            if let handler = self.backgroundCompletionHandler {
+                self.backgroundCompletionHandler = nil
+                handler()
+            }
+        }
+    }
+}
+
+/// Загрузка обычного файла через фоновую сессию `URLSession`.
+enum FileDownloader {
+    static func download(_ url: URL, headers: [String: String], to target: URL, progress: @escaping (Double) -> Void) async throws -> Int {
+        try await BackgroundDownloadSessionManager.shared.download(url, headers: headers, to: target, progress: progress)
     }
 }
 

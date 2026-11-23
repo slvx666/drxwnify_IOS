@@ -90,6 +90,22 @@ final class AudioDiagnostics: ObservableObject {
         }
     }
 
+    func isVpnActive() -> Bool { Self.isVpnActive() }
+
+    static var isCellular: Bool {
+        shared.lock.lock()
+        defer { shared.lock.unlock() }
+        return shared.netSummary.contains("Cellular") && !shared.netSummary.contains("Wi-Fi")
+    }
+
+    var networkStatus: String {
+        lock.lock()
+        defer { lock.unlock() }
+        if netSummary.contains("Cellular") && !netSummary.contains("Wi-Fi") { return "cellular" }
+        if netSummary.contains("Wi-Fi") { return "wifi" }
+        return "other"
+    }
+
     static func isVpnActive() -> Bool {
         guard let cfDict = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
               let scoped = cfDict["__SCOPED__"] as? [String: Any] else {

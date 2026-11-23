@@ -2,7 +2,7 @@ import Foundation
 
 /// Источники звука (CRITICAL §2.2). Имена — как в Android `AudioProviderId`: они лежат в настройке `audioSourceOrder` и в БД.
 enum AudioProviderId: String, CaseIterable, Codable {
-    case SOUNDCLOUD, YOUTUBE, VK, LOSSLESS, BANDCAMP, AUDIUS, SOULSEEK
+    case SOUNDCLOUD, YOUTUBE, VK, LOSSLESS, BANDCAMP, AUDIUS, SOULSEEK, QOBUZ
 
     static let defaultOrder: [AudioProviderId] = [.SOUNDCLOUD, .YOUTUBE, .VK, .LOSSLESS, .BANDCAMP, .AUDIUS, .SOULSEEK]
 
@@ -15,6 +15,7 @@ enum AudioProviderId: String, CaseIterable, Codable {
         case .AUDIUS: return 128
         case .LOSSLESS: return 1411
         case .SOULSEEK: return 320
+        case .QOBUZ: return 1411
         }
     }
 
@@ -27,6 +28,7 @@ enum AudioProviderId: String, CaseIterable, Codable {
         case .BANDCAMP: return "Bandcamp"
         case .AUDIUS: return "Audius"
         case .SOULSEEK: return "Soulseek"
+        case .QOBUZ: return "Qobuz"
         }
     }
 

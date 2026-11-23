@@ -16,7 +16,7 @@ private struct MusicSourcesContent: View {
     @State private var shareLogURL: URL?
 
     private var order: [AudioProviderId] {
-        AudioProviderId.parseOrder(settings.get(PK.audioSourceOrder)).filter { $0 != .SOULSEEK }
+        AudioProviderId.parseOrder(settings.get(PK.audioSourceOrder))
     }
 
     private func key(_ id: AudioProviderId) -> PrefKey<Bool> {
@@ -28,6 +28,7 @@ private struct MusicSourcesContent: View {
         case .AUDIUS: return PK.audioSourceAudius
         case .LOSSLESS: return PK.audioSourceLossless
         case .SOULSEEK: return PK.audioSourceSoulseek
+        case .QOBUZ: return PK.enableQobuz
         }
     }
 
@@ -40,6 +41,7 @@ private struct MusicSourcesContent: View {
         case .AUDIUS: return L("audio_source_audius")
         case .LOSSLESS: return L("audio_source_lossless")
         case .SOULSEEK: return L("audio_source_soulseek")
+        case .QOBUZ: return "Qobuz"
         }
     }
 
@@ -54,6 +56,7 @@ private struct MusicSourcesContent: View {
         case .AUDIUS: return L("audio_source_audius_description")
         case .LOSSLESS: return L("audio_source_lossless_description")
         case .SOULSEEK: return L("audio_source_soulseek_description")
+        case .QOBUZ: return "Lossless & Hi-Res FLAC (Squid, TrypT, Jumo, Kenny)"
         }
     }
 
@@ -77,7 +80,7 @@ private struct MusicSourcesContent: View {
                 .onMove { source, destination in
                     var list = order
                     list.move(fromOffsets: source, toOffset: destination)
-                    settings.set(PK.audioSourceOrder, (list + [.SOULSEEK]).map { $0.rawValue }.joined(separator: ","))
+                    settings.set(PK.audioSourceOrder, list.map { $0.rawValue }.joined(separator: ","))
                 }
             }
             Section(header: Text(L("source_pick_mode"))) {

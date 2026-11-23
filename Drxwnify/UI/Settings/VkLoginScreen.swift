@@ -47,7 +47,7 @@ struct VkLoginScreen: View {
                 }
                 Button(action: { submit() }) {
                     HStack {
-                        Text(L("action_login")).fontWeight(.semibold)
+                        Text(L("action_login")).font(.body.weight(.semibold))
                         if working {
                             Spacer()
                             ProgressView()
@@ -86,12 +86,9 @@ struct VkLoginScreen: View {
             }
         }
         .sheet(isPresented: $showCaptchaPage) {
-            VkWebSheet(title: L("vk_captcha_title"), url: captcha?.redirectUri ?? "", watch: "success_token") { url in
+            VkCaptchaSheet(url: captcha?.redirectUri ?? "") { token in
                 showCaptchaPage = false
-                if let r = url.range(of: "success_token=") {
-                    let token = String(url[r.upperBound...].prefix { $0 != "&" && $0 != "#" })
-                    submit(captchaToken: token.removingPercentEncoding ?? token)
-                }
+                submit(captchaToken: token)
             }
         }
     }
@@ -229,6 +226,135 @@ private struct VkWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             _ = check(webView.url)
+        }
+    }
+}
+
+// MARK: - VK Captcha Sheet (Android `VkCaptchaDialog.kt`)
+
+private struct VkCaptchaSheet: View {
+    let url: String
+    let onToken: (String) -> Void
+    @Environment(\.presentationMode) private var presentation
+
+    var body: some View {
+        NavigationView {
+            VkCaptchaWebView(url: url, onToken: onToken)
+                .navigationTitle(L("vk_captcha_title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarItems(leading: Button(L("cancel")) { presentation.wrappedValue.dismiss() })
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
+    }
+}
+
+private struct VkCaptchaWebView: UIViewRepresentable {
+    let url: String
+    let onToken: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onToken: onToken) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let contentController = WKUserContentController()
+        contentController.add(context.coordinator, name: "DrxCaptcha")
+
+        let hookScript = WKUserScript(source: Self.hookJs, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        contentController.addUserScript(hookScript)
+
+        let config = WKWebViewConfiguration()
+        config.userContentController = contentController
+        config.websiteDataStore = .default()
+
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        if let u = URL(string: url) { view.load(URLRequest(url: u)) }
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static let hookJs = """
+    (function(){
+      if (window.__drxHooked) return; window.__drxHooked = true;
+      function scan(t){
+        try {
+          if (typeof t !== 'string') t = JSON.stringify(t);
+          if (t && t.indexOf('success_token') >= 0) {
+            var m = /"?success_token"?\\s*[:=]\\s*"?([A-Za-z0-9_\\-.]+)/.exec(t);
+            if (m && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.DrxCaptcha) {
+              window.webkit.messageHandlers.DrxCaptcha.postMessage(m[1]);
+            }
+          }
+        } catch(e){}
+      }
+      var bridge = new Proxy({}, {
+        get: function(_, name){
+          return function(){
+            try {
+              var argsStr = JSON.stringify(Array.prototype.slice.call(arguments));
+              scan(argsStr);
+            } catch(e){}
+          };
+        }
+      });
+      ['AndroidBridge','VKCaptchaAndroidBridge','VkCaptchaAndroidBridge','VKWebAppBridge','VkCaptcha'].forEach(function(n){
+        if (!window[n]) window[n] = bridge;
+      });
+      window.addEventListener('message', function(e){ scan(e.data); });
+      var f = window.fetch;
+      if (f) {
+        window.fetch = function(){
+          return f.apply(this, arguments).then(function(r){
+            try { r.clone().text().then(scan); } catch(e){}
+            return r;
+          });
+        };
+      }
+      var o = XMLHttpRequest.prototype.open, s = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function(){
+        this.addEventListener('load', function(){ try { scan(this.responseText); } catch(e){} });
+        return s.apply(this, arguments);
+      };
+    })();
+    """
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        private let onToken: (String) -> Void
+        private var delivered = false
+
+        init(onToken: @escaping (String) -> Void) {
+            self.onToken = onToken
+        }
+
+        private func deliver(_ token: String?) {
+            guard !delivered, let t = token?.trimmingCharacters(in: .whitespacesAndNewlines), t.count >= 16 else { return }
+            delivered = true
+            DispatchQueue.main.async { self.onToken(t) }
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "DrxCaptcha", let token = message.body as? String {
+                deliver(token)
+            }
+        }
+
+        private func checkUrl(_ url: URL?) {
+            guard let s = url?.absoluteString else { return }
+            if let r = s.range(of: "success_token=") {
+                let token = String(s[r.upperBound...].prefix { $0 != "&" && $0 != "#" })
+                deliver(token.removingPercentEncoding ?? token)
+            }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            checkUrl(navigationAction.request.url)
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            checkUrl(webView.url)
+            webView.evaluateJavaScript(VkCaptchaWebView.hookJs, completionHandler: nil)
         }
     }
 }

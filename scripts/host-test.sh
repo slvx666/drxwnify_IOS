@@ -30,6 +30,7 @@ SOURCES=(
   Drxwnify/Resolver/Providers/YouTubeProvider.swift
   Drxwnify/Resolver/Providers/BandcampProvider.swift
   Drxwnify/Resolver/Providers/AudiusProvider.swift
+  Drxwnify/Resolver/Soulseek/SlskProtocol.swift
 )
 
 python3 scripts/nostr_vectors.py "$T/nostr.json"

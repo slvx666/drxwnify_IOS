@@ -103,6 +103,13 @@ final class PlayerController: NSObject, ObservableObject {
         applySessionCategory()
         restoreQueue()
         startNetworkWatcher()
+        Equalizer.shared.setSilenceSettings(
+            skipSilence: settings.get(PK.skipSilence) ?? false,
+            instant: settings.get(PK.skipSilenceInstant) ?? false
+        )
+        Equalizer.shared.onLongSilence = { [weak self] in
+            self?.handleLongSilenceDetected()
+        }
     }
 
     private func startNetworkWatcher() {
@@ -490,7 +497,11 @@ final class PlayerController: NSObject, ObservableObject {
         loadTask = Task { [weak self] in
             guard let self = self else { return }
             do {
-                let audio = try await self.resolve(track)
+                var audio = try await self.resolve(track)
+                if Task.isCancelled { return }
+                if audio.stream.isHLS || Equalizer.isHls(audio.stream.url) {
+                    audio.stream = await HlsStreamBridge.prepare(stream: audio.stream)
+                }
                 if Task.isCancelled { return }
                 await MainActor.run {
                     guard self.currentIndex == index, self.queue.indices.contains(index), self.queue[index].id == track.id else { return }
@@ -535,8 +546,23 @@ final class PlayerController: NSObject, ObservableObject {
         if !audio.stream.headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = audio.stream.headers }
         let item = AVPlayerItem(asset: AVURLAsset(url: audio.stream.url, options: options))
         item.audioTimePitchAlgorithm = pitchFollowsRate ? .varispeed : .spectral
-        if Equalizer.shared.enabled || abs(Equalizer.shared.stereoBalance) > 0.01 { Equalizer.shared.attach(to: item) }
+        let needTap = Equalizer.shared.enabled || abs(Equalizer.shared.stereoBalance) > 0.01 || (settings.get(PK.skipSilence) ?? false) || (settings.get(PK.skipSilenceInstant) ?? false)
+        if needTap { Equalizer.shared.attach(to: item) }
         return item
+    }
+
+    private func handleLongSilenceDetected() {
+        guard settings.get(PK.skipSilenceInstant) ?? false else { return }
+        let cur = position
+        let dur = duration
+        guard dur > 5 else { return }
+        if cur + 5.0 < dur - 1.0 {
+            seek(to: cur + 5.0)
+            AudioDiagnostics.shared.log("SILENCE", "Пропущена тишина: переход на \(Int(cur + 5.0))с")
+        } else if hasNext {
+            skipNext()
+            AudioDiagnostics.shared.log("SILENCE", "Тишина в конце трека: переход к следующему")
+        }
     }
 
     /// Эквалайзер включили во время игры: подключить его к текущему и подготовленным элементам.
@@ -746,7 +772,11 @@ final class PlayerController: NSObject, ObservableObject {
             // Не мешаем старту текущего трека.
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             if Task.isCancelled { return }
-            guard let audio = try? await self.resolve(track), !Task.isCancelled else { return }
+            guard var audio = try? await self.resolve(track), !Task.isCancelled else { return }
+            if audio.stream.isHLS || Equalizer.isHls(audio.stream.url) {
+                audio.stream = await HlsStreamBridge.prepare(stream: audio.stream)
+            }
+            if Task.isCancelled { return }
             if !audio.isLocal, RecommendedTracks.shared.tooLow(track.id, bitrate: audio.stream.bitrate) {
                 // Рекомендация с плохим звуком убирается из очереди заранее.
                 await MainActor.run {

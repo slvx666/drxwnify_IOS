@@ -73,4 +73,13 @@ func testResolver() {
     expect(AppLinks.parse(URL(string: "drxwnify://artist/A1")!)?.id == "A1", "схема drxwnify://")
     expect(AppLinks.parse(URL(string: "https://drxwnify.pages.dev/playlist/P?n=My%20List")!)?.title == "My List", "название из ссылки")
     expect(AppLinks.parse(URL(string: "https://example.com/album/1")!) == nil, "чужой хост")
+
+    section("Soulseek Wire Protocol")
+    let slskWriter = SlskProtocol.Writer()
+    _ = slskWriter.u32(12345).str("drxwnify")
+    let slskReader = SlskProtocol.Reader(slskWriter.bytes())
+    expect(slskReader.u32() == 12345, "slsk u32")
+    expect(slskReader.str() == "drxwnify", "slsk str")
+    let loginPkt = SlskProtocol.login(username: "user", pass: "pass")
+    expect(loginPkt.count > 20, "slsk login packet")
 }

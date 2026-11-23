@@ -57,7 +57,7 @@ final class AppEnvironment: ObservableObject {
         backup = BackupManager(prefs: prefs, database: database)
         vk = VkProvider(settings: prefs.settings)
         audio = AudioFallbackEngine(database: database, settings: prefs.settings,
-                                    providers: [SoundCloudProvider(settings: prefs.settings), YouTubeProvider(), vk, LosslessProvider(), BandcampProvider(), AudiusProvider()])
+                                    providers: [SoundCloudProvider(settings: prefs.settings), YouTubeProvider(), vk, LosslessProvider(), BandcampProvider(), AudiusProvider(), SoulseekProvider(settings: prefs.settings), QobuzProvider(settings: prefs.settings)])
         player = PlayerController(engine: audio, database: database, settings: prefs.settings)
         spotifyTokens = SpotifyTokenManager(settings: prefs.settings)
         spotifyHashes = SpotifyHashes(settings: prefs.settings)

@@ -1,7 +1,20 @@
 import SwiftUI
 
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        if identifier == BackgroundDownloadSessionManager.sessionIdentifier {
+            BackgroundDownloadSessionManager.shared.backgroundCompletionHandler = completionHandler
+        }
+    }
+}
+
 @main
 struct DrxwnifyApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var env = AppEnvironment()
 
     init() {

@@ -84,6 +84,7 @@ final class AudioFallbackEngine {
         case .AUDIUS: return settings.get(PK.audioSourceAudius) ?? true
         case .LOSSLESS: return settings.get(PK.audioSourceLossless) ?? true
         case .SOULSEEK: return settings.get(PK.audioSourceSoulseek) ?? false
+        case .QOBUZ: return settings.get(PK.enableQobuz) ?? settings.get(PK.spotifyQobuzFallback) ?? false
         }
     }
 
