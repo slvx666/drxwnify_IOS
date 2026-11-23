@@ -69,7 +69,7 @@ struct FriendScreen: View {
             }
             if let likes = data?.likes, !likes.tracks.isEmpty {
                 Section(header: Text(L("liked") + " · \(likes.total)")) {
-                    NavigationLink(destination: RefListScreen(title: L("liked"), refs: likes.tracks)) {
+                    NavigationLink(destination: FriendLikesScreen(pubkey: pubkey)) {
                         Label(LPlural("n_song", likes.tracks.count), systemImage: "heart.fill")
                     }
                 }

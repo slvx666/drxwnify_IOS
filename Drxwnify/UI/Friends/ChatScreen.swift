@@ -647,11 +647,15 @@ private struct DraftField<TrackButton: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField(placeholder, text: $draft.text)
-                .padding(.horizontal, 12).frame(height: 38)
-                .background(Capsule().fill(Color.secondary.opacity(0.18)))
-                .disabled(!canWrite)
-                .onChange(of: draft.text) { t in if !t.isEmpty && !editing { onTyping() } }
+            StickerInputTextView(
+                text: $draft.text,
+                placeholder: placeholder,
+                canWrite: canWrite,
+                onTyping: onTyping,
+                onSend: send
+            )
+            .padding(.horizontal, 6).frame(height: 38)
+            .background(Capsule().fill(Color.secondary.opacity(0.18)))
             if empty && !editing {
                 trackButton
             } else {

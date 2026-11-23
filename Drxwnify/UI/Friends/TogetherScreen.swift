@@ -111,6 +111,10 @@ private struct ChatsListView: View {
 private struct ListenTogetherTab: View {
     @EnvironmentObject private var friends: FriendsHub
     @EnvironmentObject private var nav: TogetherNav
+    @ObservedObject private var client = ListenTogetherClient.shared
+    @State private var joinCode = ""
+    @State private var hostName = ""
+    @State private var showCopied = false
 
     private var live: [FriendsHub.Friend] {
         friends.friends.filter { f in
@@ -121,6 +125,136 @@ private struct ListenTogetherTab: View {
 
     var body: some View {
         List { ThemedRows {
+            // Server Room Section
+            if let state = client.roomState {
+                Section(header: Text(L("ios_listen_room"))) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L("ios_listen_room_code") + ": \(state.roomCode)")
+                                .font(.system(.headline, design: .monospaced))
+                            Text(client.role == .host ? L("ios_listen_role_host") : L("ios_listen_role_guest"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button(action: {
+                            UIPasteboard.general.string = state.roomCode
+                            showCopied = true
+                        }) {
+                            Image(systemName: showCopied ? "checkmark" : "doc.on.doc")
+                                .font(.subheadline)
+                        }
+                    }
+
+                    if let ct = state.currentTrack {
+                        HStack(spacing: 10) {
+                            ArtworkView(url: ct.thumbnail, size: 40, cornerRadius: 6)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ct.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Text(ct.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: state.isPlaying ? "speaker.wave.2.fill" : "speaker.slash")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+
+                    // Pending requests for host
+                    if client.role == .host && !client.pendingJoinRequests.isEmpty {
+                        ForEach(client.pendingJoinRequests, id: \.userId) { req in
+                            HStack {
+                                Text(req.username).font(.subheadline)
+                                Spacer()
+                                Button(action: { client.approveJoin(userId: req.userId) }) {
+                                    Text(L("approve")).font(.caption.weight(.semibold)).foregroundColor(.green)
+                                }
+                                Button(action: { client.rejectJoin(userId: req.userId) }) {
+                                    Text(L("reject")).font(.caption).foregroundColor(.red)
+                                }
+                            }
+                        }
+                    }
+
+                    // Suggestions for host
+                    if client.role == .host && !client.suggestions.isEmpty {
+                        ForEach(client.suggestions) { sug in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(sug.trackInfo.title).font(.subheadline).lineLimit(1)
+                                    Text(sug.fromUsername).font(.caption2).foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Button(action: { client.approveSuggestion(id: sug.suggestionId) }) {
+                                    Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
+                                }
+                                Button(action: { client.rejectSuggestion(id: sug.suggestionId) }) {
+                                    Image(systemName: "xmark.circle.fill").foregroundColor(.red)
+                                }
+                            }
+                        }
+                    }
+
+                    // Users list
+                    ForEach(state.users) { u in
+                        HStack {
+                            Text(u.username).font(.subheadline)
+                            if u.isHost {
+                                Text(L("ios_listen_role_host"))
+                                    .font(.caption2.weight(.bold))
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.accentColor.opacity(0.2)))
+                                    .foregroundColor(.accentColor)
+                            }
+                            Spacer()
+                            if client.role == .host && !u.isHost {
+                                Button(action: { client.kickUser(userId: u.userId) }) {
+                                    Image(systemName: "person.crop.circle.badge.minus")
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
+
+                    Button(action: { client.leaveRoom() }) {
+                        Label(L("ios_listen_leave_room"), systemImage: "xmark.circle")
+                            .foregroundColor(.red)
+                    }
+                }
+            } else {
+                Section(header: Text(L("ios_listen_together_title")), footer: Text(L("ios_listen_together_desc"))) {
+                    HStack {
+                        TextField(L("ios_listen_room_code_prompt"), text: $joinCode)
+                            .autocapitalization(.allCharacters)
+                            .disableAutocorrection(true)
+                        Button(action: {
+                            let name = friends.profile?.name ?? "Guest"
+                            client.joinRoom(roomCode: joinCode, username: name)
+                        }) {
+                            Text(L("ios_listen_join_btn"))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .disabled(joinCode.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+
+                    Button(action: {
+                        let name = friends.profile?.name ?? "Host"
+                        client.createRoom(username: name)
+                    }) {
+                        Label(L("ios_listen_create_room"), systemImage: "plus.circle")
+                    }
+
+                    if client.connectionState == .connecting {
+                        HStack {
+                            ProgressView()
+                            Text(L("connecting")).font(.caption).foregroundColor(.secondary)
+                        }
+                    } else if let err = client.errorMessage {
+                        Text(err).font(.caption).foregroundColor(.red)
+                    }
+                }
+            }
+
+            // Nostr Listen Along Section
             if let id = friends.listeningTo {
                 Section {
                     Button(action: friends.stopListenAlong) {
@@ -128,7 +262,7 @@ private struct ListenTogetherTab: View {
                     }
                 }
             }
-            Section(footer: Text(L("ios_listen_tab_hint"))) {
+            Section(header: Text(L("ios_listen_along")), footer: Text(L("ios_listen_tab_hint"))) {
                 ForEach(live) { f in
                     HStack {
                         Button(action: { nav.friend = f.pubkey }) {

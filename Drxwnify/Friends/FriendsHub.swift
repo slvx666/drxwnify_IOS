@@ -547,7 +547,12 @@ final class FriendsHub: ObservableObject {
         case Self.fHistory: current.history = (json?.arr("tracks") as? [JSONObject]).map { $0.map(Self.ref(from:)) }
         case Self.fPlaylists: current.playlists = (json?.arr("playlists") as? [JSONObject]).map(Self.playlists(from:))
         case Self.fStats: current.stats = json.map(Self.stats(from:))
-        case Self.fLikes: current.likes = content.isEmpty ? nil : Self.unpackLikes(content)
+        case Self.fLikes:
+            let unpacked = content.isEmpty ? nil : Self.unpackLikes(content)
+            current.likes = unpacked
+            if let l = unpacked {
+                FriendLikesSync.shared.onLikes(pubkey: author, likes: l, db: database)
+            }
         case Self.fPortrait: current.portrait = content.isEmpty ? nil : PortraitCodec.unpack(content)
         default: return
         }

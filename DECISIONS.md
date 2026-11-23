@@ -129,3 +129,11 @@
 - **Готовность VM/телефона**: Docker Desktop запускать только `D:\macos\start-docker.ps1` (bare exe падает на залипших сокетах);
   убийство «Docker Desktop» гасит движок и VM целиком. Первый запуск WDA после переустановки может упасть один раз; «Enable UI
   Automation» (Touch ID) блокирует WDA до физического подтверждения пользователем.
+
+## Этап 4 (23.11.2026) — Социальные функции, ListenTogether, чаты, афиша и Shazam без ShazamKit
+- **ListenTogether**: протокол портирован на чистый Swift без внешних зависимостей (`MessageCodec` с собственным компактным protobuf Reader/Writer и zlib сжатием). Сетевой слой на `URLSessionWebSocketTask` (`ListenTogetherClient`), синхронизация воспроизведения с `PlayerController` (`ListenTogetherManager`). Вкладка «Слушать вместе» в `TogetherScreen` и пункт в меню трека `TrackMenuSheet`.
+- **Синхронизация лайков друзей**: `FriendLikesSync` создает и обновляет локальный плейлист при поступлении свежих лайков друга (`FriendsHub.SharedLikes`). Экран `FriendLikesScreen` с кнопкой «Следить за плейлистом / Отписаться».
+- **Стикеры в поле ввода**: `StickerInputTextView` на `UITextView` с `NSTextAttachment` заменяет маркеры `\u{E000}id\u{E001}` на миниатюры стикеров визуально, сохраняя сырой токен в тексте для совместимости с Android и протоколом Nostr.
+- **Афиша и оповещения**: `TelegramPosters` в `Home/Concerts.swift` с коротким таймаутом 5 с (не вешает загрузку без VPN), локальные уведомления о концертах через `UNUserNotificationCenter` (`ConcertAlerts`).
+- **Распознавание музыки без ShazamKit**: `ShazamSignatureGenerator` (Hanning окно, Cooley-Tukey RFFT, 4 частотных диапазона, бинарный формат отпечатков DejaVu с CRC32), `AudioResampler` (16 кГц моно), `MusicRecognitionService` (`AVAudioEngine` захват микрофона + запрос к `amp.shazam.com`), сохранение истории в `recognition_history` в `song.db`, экран `RecognitionScreen` с пульсирующим визуализатором и историей.
+

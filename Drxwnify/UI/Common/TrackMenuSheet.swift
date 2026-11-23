@@ -61,6 +61,24 @@ struct TrackMenuSheet: View {
                     item(L("track_info"), "info.circle", subtitle: L("details_desc")) { showInfo = true }
                     item(L("spectrum_full"), "waveform.path.ecg") { showSpectrum = true }
                     item(L("share"), "arrowshape.turn.up.right") { sending = true }
+                    if ListenTogetherClient.shared.roomState != nil {
+                        item(L("ios_listen_together_suggest"), "person.2.wave.2") {
+                            let ti = TrackInfo(
+                                id: track.id,
+                                title: track.title,
+                                artist: track.artistNames,
+                                album: track.albumName,
+                                duration: Int64(track.durationMs),
+                                thumbnail: track.artworkUrl
+                            )
+                            if ListenTogetherClient.shared.role == .host {
+                                player.play([track], startIndex: 0)
+                            } else {
+                                ListenTogetherClient.shared.suggestTrack(ti)
+                            }
+                            close()
+                        }
+                    }
                     item(L("video_clip_download"), "film", subtitle: L("video_clip_download_desc")) { showClip = true }
                 }
                 if isCurrent {

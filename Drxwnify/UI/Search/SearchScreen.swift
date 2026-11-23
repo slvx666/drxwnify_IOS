@@ -56,6 +56,12 @@ struct SearchScreen: View {
                     Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
                 }
             }
+            NavigationLink(destination: RecognitionScreen()) {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.accentColor)
+                    .frame(width: 32, height: 32)
+            }
             sourceMenu
         }
         .padding(.leading, 14)

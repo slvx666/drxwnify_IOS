@@ -1,4 +1,5 @@
 import Foundation
+import UserNotifications
 
 /// Концерт в «Афише» (`concerts/Concerts.kt`): Петербург и Ленобласть.
 struct Concert: Codable, Hashable, Identifiable {
@@ -47,12 +48,14 @@ actor Concerts {
         if !force, !list.isEmpty, Date().timeIntervalSince(updatedAt) < Self.ttl { return upcoming(list) }
         async let ci = Self.concertinfo()
         async let kv = Self.kovelt()
-        let (a, b) = await (ci, kv)
-        if a == nil && b == nil { return upcoming(list) }
-        let merged = Self.merge((a ?? []) + (b ?? []))
+        async let tg = Self.telegramPosters()
+        let (a, b, c) = await (ci, kv, tg)
+        if a == nil && b == nil && c == nil { return upcoming(list) }
+        let merged = Self.merge((a ?? []) + (b ?? []) + (c ?? []))
         list = merged
         updatedAt = Date()
         if let data = try? JSONEncoder().encode(merged) { try? data.write(to: Self.cacheFile, options: .atomic) }
+        ConcertAlerts.scheduleAlerts(for: merged)
         return upcoming(merged)
     }
 
@@ -212,5 +215,125 @@ actor Concerts {
             }
         }
         return out
+    }
+
+    // MARK: - Telegram Posters (timeout 5s)
+
+    private static func telegramPosters() async -> [Concert]? {
+        let channels = ["spbgigs", "gigsspb", "golyiwood", "ionotekaspb"]
+        var results: [Concert] = []
+
+        await withTaskGroup(of: [Concert].self) { group in
+            for ch in channels {
+                group.addTask {
+                    guard let u = URL(string: "https://t.me/s/\(ch)"),
+                          let r = try? await HTTP.get(u, headers: ["User-Agent": "Mozilla/5.0 (iPhone) Drxwnify"], timeout: 5),
+                          r.isSuccess else { return [] }
+                    return parseTelegram(r.text, channel: ch)
+                }
+            }
+            for await list in group {
+                results.append(contentsOf: list)
+            }
+        }
+        return results.isEmpty ? nil : results
+    }
+
+    private static func parseTelegram(_ html: String, channel: String) -> [Concert] {
+        var out: [Concert] = []
+        let msgPattern = #"<div class="tgme_widget_message [^"]*"[^>]*data-post="([^"]+)"(.*?)(?=<div class="tgme_widget_message_wrap|\z)"#
+        let textPattern = #"<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>"#
+        guard let reMsg = try? NSRegularExpression(pattern: msgPattern, options: [.dotMatchesLineSeparators]),
+              let reText = try? NSRegularExpression(pattern: textPattern, options: [.dotMatchesLineSeparators]) else { return [] }
+
+        let matches = reMsg.matches(in: html, range: NSRange(html.startIndex..., in: html))
+        let now = Date()
+        let cal = Calendar.current
+        let year = cal.component(.year, from: now)
+
+        for m in matches {
+            guard let postRange = Range(m.range(at: 1), in: html),
+                  let bodyRange = Range(m.range(at: 2), in: html) else { continue }
+            let post = String(html[postRange])
+            let bodyHtml = String(html[bodyRange])
+
+            guard let tm = reText.firstMatch(in: bodyHtml, range: NSRange(bodyHtml.startIndex..., in: bodyHtml)),
+                  let tRange = Range(tm.range(at: 1), in: bodyHtml) else { continue }
+
+            let rawText = String(bodyHtml[tRange])
+            let clean = decode(rawText.replacingOccurrences(of: "<br/>", with: "\n").replacingOccurrences(of: "<br>", with: "\n")
+                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
+
+            let lines = clean.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard let firstLine = lines.first, firstLine.count >= 2 else { continue }
+
+            let dotDatePattern = #"(\d{1,2})\.(\d{2})(?:\.(\d{2,4}))?"#
+            guard let dateStr = first(dotDatePattern, in: clean) else { continue }
+            let parts = dateStr.split(separator: ".").compactMap { Int($0) }
+            guard parts.count >= 2 else { continue }
+            let day = parts[0]
+            let month = parts[1]
+            let y = parts.count >= 3 ? (parts[2] < 100 ? 2000 + parts[2] : parts[2]) : year
+
+            var dateComps = DateComponents()
+            dateComps.year = y
+            dateComps.month = month
+            dateComps.day = day
+            dateComps.hour = 20
+            guard let d = cal.date(from: dateComps), d >= now.addingTimeInterval(-86400) else { continue }
+
+            let title = String(firstLine.prefix(60))
+            let venue = channel == "ionotekaspb" ? "Ионотека" : (channel == "golyiwood" ? "Golyj Wood" : "СПб")
+            let concert = Concert(
+                id: "tg_\(post)",
+                title: title,
+                start: Int64(d.timeIntervalSince1970 * 1000),
+                venue: venue,
+                locality: "Санкт-Петербург",
+                price: nil,
+                genres: [],
+                imageUrl: nil,
+                url: "https://t.me/\(post)",
+                sources: ["Telegram · \(channel)"],
+                altUrl: nil,
+                timeKnown: false
+            )
+            out.append(concert)
+        }
+        return out
+    }
+}
+
+/// Alert scheduler for concerts matching user interests.
+enum ConcertAlerts {
+    static func scheduleAlerts(for concerts: [Concert]) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+
+            let notifiedKey = "concert_alerts_notified"
+            var notified = Set(UserDefaults.standard.stringArray(forKey: notifiedKey) ?? [])
+            let now = Date().timeIntervalSince1970
+
+            for c in concerts.prefix(50) {
+                let concertTime = Double(c.start) / 1000.0
+                guard concertTime > now else { continue }
+                if notified.contains(c.id) { continue }
+
+                let triggerDate = Date(timeIntervalSince1970: max(now + 60, concertTime - 3600 * 4))
+                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: triggerDate)
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+
+                let content = UNMutableNotificationContent()
+                content.title = c.title
+                content.body = "\(c.venue) · \(c.locality)"
+                content.sound = .default
+
+                let request = UNNotificationRequest(identifier: "concert_\(c.id)", content: content, trigger: trigger)
+                center.add(request) { _ in }
+                notified.insert(c.id)
+            }
+            UserDefaults.standard.set(Array(notified.suffix(200)), forKey: notifiedKey)
+        }
     }
 }

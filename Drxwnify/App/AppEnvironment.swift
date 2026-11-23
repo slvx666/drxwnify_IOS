@@ -108,6 +108,7 @@ final class AppEnvironment: ObservableObject {
         Task.detached { await hashes.sync() }
         Task.detached { await RemoteConfig.shared.refreshIfNeeded() }
         wireFriends()
+        ListenTogetherManager.shared.attach(player: player)
         Self.shared = self
         // Ответы разработчика на предложку — немного после запуска, когда релеи подключатся.
         Suggestions.shared.friends = friends
