@@ -1,5 +1,7 @@
 # Прогресс iOS-порта
 
+**С 28.11.2026 дорожная карта и правила — `PLAN-PARITY.md` (читать первым; галочки этапов A–G).**
+
 Точка продолжения. Задание: `../IOS_BUILD_PROMPT.md`. Решения: `DECISIONS.md`. Проблемы: `KNOWN_ISSUES.md`.
 
 - Сборка: `powershell -ExecutionPolicy Bypass -File ios\scripts\build.ps1` → `ios\out\Drxwnify-<версия>.ipa` (запускать в фоне, 15–25 мин).

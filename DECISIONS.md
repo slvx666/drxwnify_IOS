@@ -137,3 +137,8 @@
 - **Афиша и оповещения**: `TelegramPosters` в `Home/Concerts.swift` с коротким таймаутом 5 с (не вешает загрузку без VPN), локальные уведомления о концертах через `UNUserNotificationCenter` (`ConcertAlerts`).
 - **Распознавание музыки без ShazamKit**: `ShazamSignatureGenerator` (Hanning окно, Cooley-Tukey RFFT, 4 частотных диапазона, бинарный формат отпечатков DejaVu с CRC32), `AudioResampler` (16 кГц моно), `MusicRecognitionService` (`AVAudioEngine` захват микрофона + запрос к `amp.shazam.com`), сохранение истории в `recognition_history` в `song.db`, экран `RecognitionScreen` с пульсирующим визуализатором и историей.
 
+## 28.11.2026 — решения владельца для паритета (подробно — `PLAN-PARITY.md`, раздел 1)
+- Пушить и выкладывать **каждую** сборку на GitHub — отменяет «не пушить» от 19.11.2026.
+- Минимум iOS 15.0; интерфейс системный по HIG (решает агент); меню «⋯» — системные `Menu`/`contextMenu`.
+- Чартов нет; новичку — подборки владельца (`Home/StarterPicks.swift`).
+- Lane не переносить; невыпущенные коммиты iOS и Android после v2.4.0 учитывать.
