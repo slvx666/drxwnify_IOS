@@ -9,7 +9,7 @@ cd "$HOME/drxwnify-ios" || exit 2
 DD="$HOME/drxwnify-dd-sim"
 SPM="$HOME/drxwnify-spm"
 LOG="$PWD/sim-build.log"
-SIM_NAME="Drxwnify-26"
+SIM_NAME="${1:-Drxwnify-26}"
 : > "$LOG"
 
 mkdir -p "$HOME/bin"
@@ -49,6 +49,10 @@ drx-gui "
 set -o pipefail
 UDID=\$(xcrun simctl list devices | grep '$SIM_NAME (' | grep -v unavailable | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 if [ -z \"\$UDID\" ]; then
+  if [ '$SIM_NAME' != 'Drxwnify-26' ]; then
+    echo 'error: дополнительный симулятор не создан; используйте sim.ps1 cmd'
+    exit 41
+  fi
   RT=\$(xcrun simctl list runtimes | grep -E '^iOS 26' | tail -1 | sed -E 's/.* - (com\.apple\.[^ ]+).*/\1/')
   [ -n \"\$RT\" ] || { echo 'error: нет рантайма симулятора iOS 26'; exit 40; }
   UDID=\$(xcrun simctl create '$SIM_NAME' com.apple.CoreSimulator.SimDeviceType.iPhone-17 \"\$RT\") || exit 41

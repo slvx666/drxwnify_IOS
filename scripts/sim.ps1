@@ -6,10 +6,12 @@
 #   sim.ps1 snap <screen> [name]  same, but the app draws itself (DRX_SNAPSHOT, CPU render) - when the screen is black
 #   sim.ps1 url <link> [name]     open drxwnify://... in the running app, screenshot
 #   sim.ps1 cmd "<shell>"         run a shell command on the VM inside the GUI session (simctl etc.)
+#   Add -Device Drx-SE or -Device Drx-16e to any mode to use another simulator.
 param(
     [Parameter(Position = 0)][string]$Mode = 'build',
     [Parameter(Position = 1)][string]$Arg = '',
     [Parameter(Position = 2)][string]$Name = '',
+    [string]$Device = 'Drxwnify-26',
     [int]$Wait = 20,
     [string]$SshKey = 'D:\macos\ssh\id_ed25519',
     [string]$KnownHosts = 'D:\macos\ssh\known_hosts',
@@ -26,7 +28,8 @@ $sshDir = Join-Path $env:SystemRoot 'System32\OpenSSH'
 $ssh = Join-Path $sshDir 'ssh.exe'; if (-not (Test-Path $ssh)) { $ssh = 'ssh' }
 $scp = Join-Path $sshDir 'scp.exe'; if (-not (Test-Path $scp)) { $scp = 'scp' }
 $sshOpts = @('-i', $SshKey, '-o', "UserKnownHostsFile=$KnownHosts", '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30')
-$sim = 'Drxwnify-26'
+if ($Device -notmatch '^[A-Za-z0-9_. -]+$') { Write-Output 'error: invalid simulator name'; exit 2 }
+$sim = $Device
 $bundle = 'com.drxwnify.ios'
 
 function Gui([string]$cmd) {
@@ -63,7 +66,7 @@ if ($Mode -eq 'build') {
     if ($LASTEXITCODE -ne 0) { Write-Output 'error: VM not reachable (run D:\macos\start-docker.ps1)'; exit 1 }
     Remove-Item $tar -Force
     $cmd = 'rm -rf ~/drxwnify-ios && mkdir -p ~/drxwnify-ios && tar -xf ~/drxwnify-ios-src.tar -C ~/drxwnify-ios 2>/dev/null; ' +
-           'cd ~/drxwnify-ios && tr -d \\r < scripts/remote-sim.sh > ~/drxwnify-remote-sim.sh && bash ~/drxwnify-remote-sim.sh'
+           "cd ~/drxwnify-ios && tr -d \\r < scripts/remote-sim.sh > ~/drxwnify-remote-sim.sh && bash ~/drxwnify-remote-sim.sh '$Device'"
     & $ssh @sshOpts -p $Port $Remote $cmd
     $rc = $LASTEXITCODE
     & $scp @sshOpts -P $Port -q "${Remote}:drxwnify-ios/sim-build.log" $log

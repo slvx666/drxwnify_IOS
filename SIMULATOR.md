@@ -18,6 +18,8 @@ powershell -ExecutionPolicy Bypass -File ios\scripts\sim.ps1 shot home      # �
 - `sim.ps1 url "drxwnify://…" [имя]` — открыть ссылку в запущенном приложении и снять.
 - `sim.ps1 snap <экран>` — снимок, который рисует само приложение (`DRX_SNAPSHOT`, Debug, `Support/DebugSnapshot.swift`), если экран симулятора чёрный.
 - `sim.ps1 cmd "<команда>"` — команда на VM внутри GUI-сессии (`xcrun simctl …`).
+- Другой симулятор выбирается параметром `-Device` в любом режиме: `sim.ps1 shot home -Device Drx-SE`.
+  По умолчанию используется `Drxwnify-26`; дополнительное устройство нужно сначала создать через `sim.ps1 cmd`.
 - `sim.ps1 boot` — только загрузить симулятор (после перезапуска VM).
 - Полный лог сборки — `ios\out\last-sim-build.log`. Сборка под симулятор не трогает Release-сборку для телефона (`build.ps1`).
 

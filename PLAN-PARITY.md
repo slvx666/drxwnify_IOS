@@ -94,8 +94,8 @@
 - **Доп. устройства** (один раз, тот же рантайм, без загрузок):
   `sim.ps1 cmd "xcrun simctl create Drx-SE 'iPhone SE (3rd generation)' com.apple.CoreSimulator.SimRuntime.iOS-26-5"` и
   `sim.ps1 cmd "xcrun simctl create Drx-16e 'iPhone 16e' com.apple.CoreSimulator.SimRuntime.iOS-26-5"`
-  (имена типов уточнить `xcrun simctl list devicetypes`). В `sim.ps1` имя устройства сейчас зашито (`$sim = 'Drxwnify-26'`) —
-  добавить параметр `-Device`.
+  (имена типов уточнить `xcrun simctl list devicetypes`). Во всех режимах `sim.ps1` устройство выбирается параметром
+  `-Device` (по умолчанию `Drxwnify-26`).
 - **Рантайм iOS 18** (для ветки 17–25) — ~8 ГБ загрузки ручным способом из `SIMULATOR.md`; **перед загрузкой спросить владельца**.
   iOS 15 в Xcode 26, скорее всего, не ставится — не тратить на это время.
 - Первая загрузка симулятора после перезапуска VM — до 20 мин; приложение стартует 10–20 с.
