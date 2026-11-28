@@ -29,13 +29,6 @@ struct ChatMusicPicker: View {
                 }
                 .pickerStyle(SegmentedPickerStyle())
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                if tab == .search {
-                    TextField(L("search"), text: $query)
-                        .padding(.horizontal, 12).frame(height: 36)
-                        .background(Capsule().fill(Color.secondary.opacity(0.18)))
-                        .padding(.horizontal, 16).padding(.bottom, 6)
-                        .onChange(of: query) { _ in runSearch() }
-                }
                 List {
                     if let t = player.current, tab == .recent {
                         Section(header: Text(L("now_playing"))) { row(t) }
@@ -46,6 +39,13 @@ struct ChatMusicPicker: View {
                     }
                 }
                 .listStyle(PlainListStyle())
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+            .autocapitalization(.none)
+            .disableAutocorrection(true)
+            .onChange(of: query) { _ in
+                tab = .search
+                runSearch()
             }
             .navigationTitle(L("ios_chat_music"))
             .navigationBarTitleDisplayMode(.inline)

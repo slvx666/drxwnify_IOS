@@ -323,18 +323,6 @@ private struct SpotifyLibraryContent: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparatorHiddenCompat()
             }
-            if searching {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                    TextField(L("search"), text: $query)
-                    if !query.isEmpty { Button(action: { query = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }.buttonStyle(BorderlessButtonStyle()) }
-                }
-                .padding(.horizontal, 10).frame(height: 36)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.15)))
-                .listRowBackground(Color.clear)
-                .listRowSeparatorHiddenCompat()
-            }
-
             if filter == .reviews {
                 ReviewsSection()
             } else if filter == .vk {
@@ -424,6 +412,9 @@ private struct SpotifyLibraryContent: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).listRowSeparatorHiddenCompat().miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
     }
 
     /// Фишки как на Android: без выбора — все (Альбомы, Исполнители, Локальные, Плейлисты, drxwnslvt's, VK);

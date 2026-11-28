@@ -9,6 +9,15 @@ struct SpotifyPlaylistScreen: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var info = Loader<SpotifyPlaylist>()
     @StateObject private var tracks = PagedLoader<SpotifyPlaylistTrack>()
+    @State private var query = ""
+
+    private var shown: [SpotifyPlaylistTrack] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.isEmpty { return tracks.items }
+        return tracks.items.filter {
+            $0.track.name.lowercased().contains(q) || $0.track.artistNames.lowercased().contains(q)
+        }
+    }
 
     var body: some View {
         List {
@@ -18,14 +27,20 @@ struct SpotifyPlaylistScreen: View {
                 subtitle: info.value?.owner?.displayName,
                 detail: tracks.total > 0 ? LPlural("n_song", tracks.total) : nil
             )
-            PlayShuffleRow(tracks: tracks.items.map { $0.track }, queueTitle: info.value?.name ?? name)
-            ForEach(Array(tracks.items.enumerated()), id: \.offset) { i, item in
-                SpotifyTrackRow(track: item.track, context: tracks.items.map { $0.track }, index: i, queueTitle: info.value?.name ?? name)
+            PlayShuffleRow(tracks: shown.map { $0.track }, queueTitle: info.value?.name ?? name)
+            ForEach(Array(shown.enumerated()), id: \.offset) { i, item in
+                SpotifyTrackRow(track: item.track, context: shown.map { $0.track }, index: i, queueTitle: info.value?.name ?? name)
+            }
+            if !tracks.items.isEmpty && shown.isEmpty {
+                Text(L("no_results_found")).foregroundColor(.secondary).listRowBackground(Color.clear)
             }
             LoadStatusRow(isLoading: tracks.isLoading, error: tracks.error, retry: { load(force: true) })
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .navigationTitle(info.value?.name ?? name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarItems(trailing: HStack(spacing: 16) {
@@ -57,14 +72,19 @@ struct SpotifyLikedSongsScreen: View {
     @EnvironmentObject private var downloads: DownloadManager
     @StateObject private var tracks = PagedLoader<SpotifyPlaylistTrack>()
     @State private var filter: DownloadFilter = .all
+    @State private var query = ""
 
     private var filteredTracks: [SpotifyTrack] {
         let all = tracks.items.map { $0.track }
+        let downloaded: [SpotifyTrack]
         switch filter {
-        case .all: return all
-        case .downloaded: return all.filter { downloads.isDownloaded(FallbackIds.of($0.id)) }
-        case .notDownloaded: return all.filter { !downloads.isDownloaded(FallbackIds.of($0.id)) }
+        case .all: downloaded = all
+        case .downloaded: downloaded = all.filter { downloads.isDownloaded(FallbackIds.of($0.id)) }
+        case .notDownloaded: downloaded = all.filter { !downloads.isDownloaded(FallbackIds.of($0.id)) }
         }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.isEmpty { return downloaded }
+        return downloaded.filter { $0.name.lowercased().contains(q) || $0.artistNames.lowercased().contains(q) }
     }
 
     private var filterChips: [ChipBar.Item] {
@@ -79,7 +99,7 @@ struct SpotifyLikedSongsScreen: View {
         let shown = filteredTracks
         return List {
             if tracks.total > 0 {
-                Text(LPlural("n_song", filter == .all ? tracks.total : shown.count))
+                Text(LPlural("n_song", filter == .all && query.isEmpty ? tracks.total : shown.count))
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .listRowBackground(Color.clear)
@@ -90,6 +110,9 @@ struct SpotifyLikedSongsScreen: View {
             .frame(height: 40)
             .listRowBackground(Color.clear)
 
+            if !tracks.items.isEmpty && shown.isEmpty {
+                Text(L("no_results_found")).foregroundColor(.secondary).listRowBackground(Color.clear)
+            }
             PlayShuffleRow(tracks: shown, queueTitle: L("liked_songs"))
             ForEach(Array(shown.enumerated()), id: \.offset) { i, track in
                 SpotifyTrackRow(track: track, context: shown, index: i, queueTitle: L("liked_songs"))
@@ -98,6 +121,9 @@ struct SpotifyLikedSongsScreen: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .navigationTitle(L("liked_songs"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { load(force: false) }

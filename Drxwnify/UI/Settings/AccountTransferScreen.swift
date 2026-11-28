@@ -251,10 +251,6 @@ struct AccountTransferScreen: View {
                 .pickerStyle(SegmentedPickerStyle())
                 .listRowBackground(Color.clear)
                 HStack {
-                    Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                    TextField(L("search"), text: $query)
-                }
-                HStack {
                     let all = !rows.isEmpty && rows.allSatisfy { picked.contains($0.id) }
                     Button(L(all ? "transfer_pick_none" : "transfer_pick_all")) {
                         let keys = Set(rows.map { $0.id })
@@ -291,6 +287,9 @@ struct AccountTransferScreen: View {
                 }
             }
             .listStyle(PlainListStyle())
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+            .autocapitalization(.none)
+            .disableAutocorrection(true)
             VStack(spacing: 8) {
                 Text(L("transfer_picked", pickedPlaylists.count, pickedAlbums.count, pickedTracks.count)).font(.subheadline)
                 Button(action: start) {

@@ -35,8 +35,6 @@ struct StatsScreen: View {
             .pickerStyle(SegmentedPickerStyle())
             .listRowBackground(Color.clear)
 
-            LibrarySearchField(text: $query)
-
             HStack(spacing: 12) {
                 tile("\(stats.totalMs / 60_000)", L("ios_stats_minutes"))
                 tile("\(stats.plays)", L("ios_stats_plays"))
@@ -106,6 +104,9 @@ struct StatsScreen: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .navigationTitle(L("stats"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)

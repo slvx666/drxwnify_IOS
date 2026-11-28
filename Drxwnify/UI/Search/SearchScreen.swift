@@ -27,7 +27,6 @@ struct SearchScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            searchField
             if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 history
             } else {
@@ -35,7 +34,23 @@ struct SearchScreen: View {
                 results
             }
         }
-        .rootTitle(L("search")) { TopBarIcons() }
+        .rootTitle(L("search")) {
+            HStack(spacing: 0) {
+                sourceMenu
+                NavigationLink(destination: RecognitionScreen()) {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.accentColor)
+                        .frame(width: 36, height: 36)
+                }
+                TopBarIcons()
+            }
+        }
+        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("ios_search_hint"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
+        .onSubmit(of: .search) { model.submit() }
+        .modifier(SearchHistorySuggestions(history: model.history))
         .onAppear { model.attach(env) }
         .onReceive(env.$debugSearch.compactMap { $0 }) { q in
             model.attach(env)
@@ -43,34 +58,6 @@ struct SearchScreen: View {
             model.submit()
             env.debugSearch = nil
         }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-            TextField(L("ios_search_hint"), text: $model.query, onCommit: { model.submit() })
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-            if !model.query.isEmpty {
-                Button(action: { model.query = "" }) {
-                    Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                }
-            }
-            NavigationLink(destination: RecognitionScreen()) {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.accentColor)
-                    .frame(width: 32, height: 32)
-            }
-            sourceMenu
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .frame(height: 46)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.secondary.opacity(0.16)))
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
     }
 
     /// «Где искать» (Android `SearchSourceButton`): библиотека, Spotify, Яндекс и ВК (если подключены), YouTube Music.
@@ -292,6 +279,22 @@ struct SearchScreen: View {
                 Text(title).lineLimit(1)
                 Text(subtitle).font(.caption).foregroundColor(.secondary).lineLimit(1)
             }
+        }
+    }
+}
+
+private struct SearchHistorySuggestions: ViewModifier {
+    let history: [String]
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.searchSuggestions {
+                ForEach(history.prefix(8), id: \.self) { query in
+                    Label(query, systemImage: "clock.arrow.circlepath").searchCompletion(query)
+                }
+            }
+        } else {
+            content
         }
     }
 }

@@ -41,7 +41,6 @@ private struct LocalTrackListContent: View {
 
     var body: some View {
         List {
-            LibrarySearchField(text: $query)
             if kind == .songs { sortRow }
             if kind == .downloaded && !downloads.failures.isEmpty { FailedDownloadsSection() }
             Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary).listRowBackground(Color.clear)
@@ -52,6 +51,9 @@ private struct LocalTrackListContent: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
@@ -107,28 +109,6 @@ private struct LocalTrackListContent: View {
     }
 }
 
-/// Поле поиска по списку (LIB-028).
-struct LibrarySearchField: View {
-    @Binding var text: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-            TextField(L("search"), text: $text).autocapitalization(.none).disableAutocorrection(true)
-            if !text.isEmpty {
-                Button(action: { text = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
-                    .buttonStyle(BorderlessButtonStyle())
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 38)
-        .background(Color.secondary.opacity(0.18))
-        .clipShape(Capsule())
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-    }
-}
-
 /// Свой плейлист (LIB-016): переименование, удаление, ручной порядок, удаление треков свайпом.
 struct LocalPlaylistScreen: View {
     let playlist: LocalPlaylist
@@ -176,7 +156,6 @@ private struct LocalPlaylistContent: View {
             .listRowBackground(Color.clear)
 
             TrackPlayShuffleRow(tracks: shown.map { $0.track }, queueTitle: name)
-            if entries.count > 8 && !editing { LibrarySearchField(text: $query) }
             ForEach(shown) { entry in
                 TrackRow(track: entry.track, context: shown.map { $0.track },
                          index: shown.firstIndex(of: entry) ?? 0, queueTitle: name,
@@ -197,6 +176,9 @@ private struct LocalPlaylistContent: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .environment(\.editMode, .constant(editing ? .active : .inactive))
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
@@ -289,17 +271,13 @@ private struct HistoryContent: View {
 
     var body: some View {
         List {
-            if searching {
-                LibrarySearchField(text: $query)
-            } else {
-                // Android: фишка источника истории; на iOS есть только локальная.
-                Text(L("ios_history_local"))
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 14).frame(height: 32)
-                    .background(Capsule().fill(Color.secondary.opacity(0.22)))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorHiddenCompat()
-            }
+            // Android: фишка источника истории; на iOS есть только локальная.
+            Text(L("ios_history_local"))
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14).frame(height: 32)
+                .background(Capsule().fill(Color.secondary.opacity(0.22)))
+                .listRowBackground(Color.clear)
+                .listRowSeparatorHiddenCompat()
             ForEach(groups, id: \.0) { title, items in
                 // Заголовок дня крупно цветом акцента, как на Android, — строкой списка, а не серой плашкой раздела.
                 Text(title).font(.title2.weight(.bold)).foregroundColor(.accentColor)
@@ -323,6 +301,9 @@ private struct HistoryContent: View {
             Color.clear.frame(height: 60).listRowBackground(Color.clear).listRowSeparatorHiddenCompat().miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .overlay(shuffleButton, alignment: .bottomTrailing)
         .navigationTitle(L("history"))
         .navigationBarTitleDisplayMode(.inline)
@@ -437,7 +418,6 @@ struct LocalFilesScreen: View {
 
     var body: some View {
         List {
-            LibrarySearchField(text: $query)
             sortRow
             HStack {
                 Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary)
@@ -490,6 +470,9 @@ struct LocalFilesScreen: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .navigationTitle(L("local_files"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingPicker) {
@@ -563,7 +546,6 @@ struct CachePlaylistScreen: View {
 
     var body: some View {
         List {
-            LibrarySearchField(text: $query)
             sortRow
             HStack {
                 Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary)
@@ -592,6 +574,9 @@ struct CachePlaylistScreen: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .autocapitalization(.none)
+        .disableAutocorrection(true)
         .navigationTitle(L("cached_playlist"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
