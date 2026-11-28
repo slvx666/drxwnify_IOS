@@ -1,7 +1,6 @@
 import Foundation
 
-/// Обёртка над `URLSession` с async/await, работающая с iOS 14
-/// (`URLSession.data(for:)` появился только в iOS 15).
+/// Обёртка над `URLSession`: единый ответ с заголовками и отмена сетевой задачи вместе с Swift Task.
 enum HTTP {
     struct Response {
         let data: Data

@@ -2,7 +2,7 @@ name: Drxwnify
 options:
   bundleIdPrefix: com.drxwnify
   deploymentTarget:
-    iOS: "14.0"
+    iOS: "15.0"
   developmentLanguage: ru
   createIntermediateGroups: true
   generateEmptyDirectories: true

@@ -79,7 +79,7 @@ struct BackupScreen: View {
         .sheet(item: $shared) { file in
             ShareSheet(items: [file.url])
         }
-        // Одно окно на экран: на iOS 14–16 из нескольких `.alert` работает только последний.
+        // Одно окно на экран: на iOS 15–16 из нескольких `.alert` работает только последний.
         .alert(item: $notice) { n in
             if let url = n.confirm {
                 return Alert(

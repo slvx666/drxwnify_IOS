@@ -59,8 +59,8 @@ NAME="$(ideviceinfo -u "$UDID" -k DeviceName 2>/dev/null)"
 VER="$(ideviceinfo -u "$UDID" -k ProductVersion 2>/dev/null)"
 echo "  Найден: ${B}$NAME${N}, iOS $VER"
 MAJOR="${VER%%.*}"
-if [ -n "$MAJOR" ] && [ "$MAJOR" -lt 14 ] 2>/dev/null; then
-  die "нужна iOS 14 или новее, на телефоне $VER"
+if [ -n "$MAJOR" ] && [ "$MAJOR" -lt 15 ] 2>/dev/null; then
+  die "нужна iOS 15 или новее, на телефоне $VER"
 fi
 
 # --- 3. подпись и установка ---

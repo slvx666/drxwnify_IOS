@@ -668,7 +668,7 @@ private struct DraftField<TrackButton: View>: View {
     }
 }
 
-/// Видна ли клавиатура (iOS 14 без `keyboardLayoutGuide` в SwiftUI).
+/// Видна ли клавиатура: используется для компоновки строки ввода в чате.
 final class KeyboardWatcher: ObservableObject {
     @Published private(set) var visible = false
     private var tokens: [NSObjectProtocol] = []

@@ -501,9 +501,8 @@ struct ArtistHero: View {
 }
 
 extension View {
-    /// Без разделителя строки (iOS 15+; на iOS 14 разделители остаются).
-    @ViewBuilder func listRowSeparatorHiddenCompat() -> some View {
-        if #available(iOS 15.0, *) { self.listRowSeparator(.hidden) } else { self }
+    func listRowSeparatorHiddenCompat() -> some View {
+        listRowSeparator(.hidden)
     }
 }
 

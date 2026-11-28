@@ -3,7 +3,7 @@ import UIKit
 
 /// Горизонтальный ряд фильтров-«капсул»:
 /// - **iOS 26+**: нативный Liquid Glass (`AdaptiveGlassContainer` + интерактивные стеклянные капсулы).
-/// - **iOS 14–25**: проверенная UIKit-реализация (`UIScrollView` + `UITapGestureRecognizer`).
+/// - **iOS 15–25**: проверенная UIKit-реализация (`UIScrollView` + `UITapGestureRecognizer`).
 struct ChipBar: View {
     struct Item: Equatable, Identifiable {
         let id: String

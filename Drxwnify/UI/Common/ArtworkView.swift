@@ -64,7 +64,7 @@ final class ArtworkLoader: ObservableObject {
     }
 }
 
-/// Обложка трека, альбома, плейлиста или фото артиста (`AsyncImage` есть только с iOS 15).
+/// Обложка трека, альбома, плейлиста или фото артиста через общий загрузчик Nuke.
 struct ArtworkView: View {
     let url: String?
     var size: CGFloat = 48

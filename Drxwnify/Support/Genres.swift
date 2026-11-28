@@ -284,7 +284,7 @@ struct GenreChips: View {
     }
 }
 
-/// Теги в несколько строк (на iOS 14 нет `Layout`): раскладка по ширине экрана заранее.
+/// Теги в несколько строк без `Layout`: раскладка по ширине экрана заранее.
 struct FlowChips<Content: View>: View {
     let items: [String]
     var centered = false

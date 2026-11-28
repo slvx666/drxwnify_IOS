@@ -7,7 +7,7 @@ import CoreImage.CIFilterBuiltins
 
 /// Единый слой системного интерфейса:
 /// - **iOS 26+**: нативный Liquid Glass (`GlassEffectContainer`, `.glassEffect`, `.tabBarMinimizeBehavior`).
-/// - **iOS 15–16 (и iOS 14)**: классический iOS с материалами (`UIBlurEffect` / `.ultraThinMaterial`) и чёткой
+/// - **iOS 15–25**: классический iOS с материалами (`UIBlurEffect` / `.ultraThinMaterial`) и чёткой
 ///   вёрсткой под узкие экраны (320×568 pt).
 enum AdaptiveOS {
     static var isLiquidGlass: Bool {
@@ -19,7 +19,7 @@ enum AdaptiveOS {
 }
 
 /// Контейнер для рядов стеклянных кнопок: на iOS 26+ объединяет соседние элементы в единый `GlassEffectContainer`,
-/// на iOS 14–25 прозрачно отдаёт содержимое без лишних обёрток.
+/// на iOS 15–25 прозрачно отдаёт содержимое без лишних обёрток.
 struct AdaptiveGlassContainer<Content: View>: View {
     let spacing: CGFloat
     let content: Content
@@ -44,7 +44,7 @@ struct AdaptiveGlassContainer<Content: View>: View {
     }
 }
 
-/// Адаптивная подложка-капсула: Liquid Glass на iOS 26+, мягкий системный материал/фон на iOS 14–25.
+/// Адаптивная подложка-капсула: Liquid Glass на iOS 26+, мягкий системный материал/фон на iOS 15–25.
 struct AdaptiveGlassCapsule: ViewModifier {
     var tint: Color? = nil
     var interactive: Bool = true
@@ -87,7 +87,7 @@ struct AdaptiveGlassCapsule: ViewModifier {
     }
 }
 
-/// Адаптивная круглая кнопка: Liquid Glass на iOS 26+, классический круг на iOS 14–25.
+/// Адаптивная круглая кнопка: Liquid Glass на iOS 26+, классический круг на iOS 15–25.
 struct AdaptiveGlassCircle: ViewModifier {
     var tint: Color? = nil
     var interactive: Bool = true
@@ -129,7 +129,7 @@ struct AdaptiveGlassCircle: ViewModifier {
     }
 }
 
-/// Адаптивная скруглённая карточка/кнопка: Liquid Glass на iOS 26+, цветная карточка темы на iOS 14–25.
+/// Адаптивная скруглённая карточка/кнопка: Liquid Glass на iOS 26+, цветная карточка темы на iOS 15–25.
 struct AdaptiveGlassRect: ViewModifier {
     var cornerRadius: CGFloat = 14
     var tint: Color? = nil

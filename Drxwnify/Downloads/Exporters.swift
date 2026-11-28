@@ -66,7 +66,7 @@ extension DownloadManager {
     }
 }
 
-/// Сохранить файлы в «Файлы» (UIDocumentPicker в режиме экспорта, iOS 14+).
+/// Сохранить файлы в «Файлы» (UIDocumentPicker в режиме экспорта).
 struct ExportToFiles: UIViewControllerRepresentable {
     let urls: [URL]
 

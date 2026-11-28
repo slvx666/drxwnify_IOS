@@ -296,7 +296,7 @@ struct AccountTransferScreen: View {
                 Button(action: start) {
                     Text(L("transfer_start", (main ?? from).title)).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
-                .buttonStyle(BorderedProminentCompat())
+                .buttonStyle(.borderedProminent)
                 .disabled(pickedPlaylists.count + pickedAlbums.count + pickedTracks.count == 0)
             }
             .padding()
@@ -389,15 +389,5 @@ struct AccountTransferScreen: View {
                 loading = false
             }
         }
-    }
-}
-
-/// Заметная кнопка на iOS 14 (`.borderedProminent` есть только с iOS 15).
-struct BorderedProminentCompat: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundColor(.white)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(configuration.isPressed ? 0.7 : 1)))
     }
 }

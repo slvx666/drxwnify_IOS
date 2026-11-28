@@ -144,7 +144,7 @@ final class Equalizer: ObservableObject {
     }
 }
 
-/// Простой замок (iOS 14: `OSAllocatedLock` нет).
+/// Простой замок для состояния аудиообработки.
 fileprivate final class SharedLock<T> {
     private var value: T
     private let lock = NSLock()

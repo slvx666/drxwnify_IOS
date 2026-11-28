@@ -51,7 +51,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     static var rowBackground: Color { current.palette.map { Color(UIColor(hex: $0.background)) } ?? Color(.systemBackground) }
 
-    /// Цвета UIKit-основы (списки, панели, навигация) — на них стоят экраны SwiftUI на iOS 14–25.
+    /// Цвета UIKit-основы (списки, панели, навигация) — на них стоят экраны SwiftUI на iOS 15–25.
     func applyAppearance() {
         let tint = palette.map { UIColor(hex: $0.accent) }
         let bg = palette.map { UIColor(hex: $0.background) }
@@ -91,7 +91,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
             tab.configureWithDefaultBackground()
         }
         UITabBar.appearance().standardAppearance = tab
-        if #available(iOS 15.0, *) { UITabBar.appearance().scrollEdgeAppearance = tab }
+        UITabBar.appearance().scrollEdgeAppearance = tab
         UITabBar.appearance().tintColor = tint
         UISwitch.appearance().onTintColor = tint
         UISlider.appearance().minimumTrackTintColor = tint

@@ -38,7 +38,7 @@ struct RootView: View {
         }
     }
 
-    /// Высота стандартной панели вкладок над безопасной зоной (iOS 14–25).
+    /// Высота стандартной панели вкладок над безопасной зоной (iOS 15–25).
     static let classicTabBarHeight: CGFloat = 49
 
     var body: some View {
@@ -118,7 +118,7 @@ struct RootView: View {
                     MiniPlayerView(style: .accessory, showPlayer: $showPlayer)
                 }
         } else {
-            // iOS 14–25: своя нижняя панель вместо системной — капсула размером с мини-плеер; на экранах-деталях
+            // iOS 15–25: своя нижняя панель вместо системной — капсула размером с мини-плеер; на экранах-деталях
             // уходит сразу в начале перехода, и мини-плеер встаёт на её место (как на Android).
             ZStack(alignment: .bottom) {
                 ZStack {
@@ -254,12 +254,10 @@ struct ListMiniPlayerSpace: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
-        } else if #available(iOS 15.0, *) {
+        } else {
             content.safeAreaInset(edge: .bottom) {
                 Color.clear.frame(height: MiniPlayerView.classicHeight + 8 + CapsuleTabBar.height)
             }
-        } else {
-            content
         }
     }
 }
@@ -271,13 +269,13 @@ extension View {
     func hidesTabChrome() -> some View { modifier(HidesTabChrome()) }
 }
 
-/// iOS 26: системное скрытие панели вкладок. iOS 14–25: своя панель и так видна только на корне вкладки.
+/// iOS 26: системное скрытие панели вкладок. iOS 15–25: своя панель и так видна только на корне вкладки.
 struct HidesTabChrome: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.toolbar(.hidden, for: .tabBar)
         } else {
-            // iOS 14–25: своя панель видна только на корне вкладки (`ChromeState`), вложенный экран прячет её и так.
+            // iOS 15–25: своя панель видна только на корне вкладки (`ChromeState`), вложенный экран прячет её и так.
             content
         }
     }
@@ -361,7 +359,7 @@ final class TabRootController: UIViewController {
     }
 }
 
-/// Своя нижняя панель и мини-плеер над ней (iOS 14–25). Подписан только на `ChromeState`: переход между экранами
+/// Своя нижняя панель и мини-плеер над ней (iOS 15–25). Подписан только на `ChromeState`: переход между экранами
 /// перерисовывает лишь эту полоску, а не всё приложение.
 private struct BottomChrome: View {
     @Binding var tab: AppTab
@@ -480,19 +478,6 @@ struct LinkedTrackScreen: View {
     }
 }
 
-/// Число непрочитанных на вкладке (`badge` есть только с iOS 15).
-struct UnreadBadge: ViewModifier {
-    let count: Int
-
-    func body(content: Content) -> some View {
-        if #available(iOS 15.0, *) {
-            content.badge(count)
-        } else {
-            content
-        }
-    }
-}
-
 /// Значки в шапке главной и библиотеки, как на Android: история, «Вместе» (с числом непрочитанных), интеграции, настройки.
 struct TopBarIcons: View {
     /// Главная: «Вместе» открывается и снаружи (приглашение по ссылке, `env.showTogether`).
@@ -605,7 +590,7 @@ extension View {
 
 /// Общие листы: меню трека, «Добавить в плейлист», выбор треков. Показывает их только самый верхний открытый экран:
 /// корень (`level` 0) или лист поверх него (`level` 1 — экран по ссылке, отладочный лист). Раньше их всегда показывал корень,
-/// и «⋮» у трека внутри альбома, открытого листом, на iOS 26 закрывало альбом, а на iOS 14–25 не открывалось вовсе
+/// и «⋮» у трека внутри альбома, открытого листом, на iOS 26 закрывало альбом, а на iOS 15–25 не открывалось вовсе
 /// (лист не может показать второй лист поверх своего же) — кнопка казалась неработающей до перезапуска.
 struct GlobalSheets: ViewModifier {
     let level: Int

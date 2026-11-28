@@ -96,7 +96,7 @@ enum StickerStore {
     }
 }
 
-/// Картинка стикера; анимированные WebP крутятся (ImageIO умеет WebP с iOS 14).
+/// Картинка стикера; анимированные WebP крутятся (ImageIO умеет WebP на поддерживаемых версиях iOS).
 struct StickerImage: UIViewRepresentable {
     let id: String
     var height: CGFloat = 96
