@@ -236,3 +236,7 @@
 "reject" = "Reject";
 "clear_all" = "Clear All";
 
+
+"ios_alarm_limitations" = "On iPhone, the alarm creates a local notification with sound. iOS cannot start a playlist automatically or override Silent mode: open Drxwnify after the notification and start the music manually.";
+
+"alarm_empty" = "No alarms yet. Add one to receive scheduled notifications.";

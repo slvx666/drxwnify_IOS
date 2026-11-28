@@ -5,15 +5,22 @@ set -e
 cd "$HOME/drxwnify-ios"
 T="$HOME/drxwnify-hosttest"
 rm -rf "$T" && mkdir -p "$T"
+PYTHON="/Applications/Xcode.app/Contents/Developer/usr/bin/python3"
+[ -x "$PYTHON" ] || PYTHON="python3"
 
 SOURCES=(
   Drxwnify/Storage/Prefs/PrefKey.swift
+  Drxwnify/Storage/Prefs/PreferenceKeys.generated.swift
+  Drxwnify/Storage/Prefs/TypedStore.swift
   Drxwnify/Storage/Prefs/PreferencesProto.swift
   Drxwnify/Storage/Prefs/AndroidPrefsXML.swift
   Drxwnify/Storage/Zip/ZipArchive.swift
   Drxwnify/Support/HTTP.swift
   Drxwnify/Support/JSON.swift
   Drxwnify/Support/Localization.swift
+  Drxwnify/Support/Lock.swift
+  Drxwnify/Downloads/ID3TagWriter.swift
+  Drxwnify/Playback/SponsorBlockManager.swift
   Drxwnify/Spotify/SpotifyModels.swift
   Drxwnify/Spotify/SpotifyAuth.swift
   Drxwnify/Resolver/AudioModels.swift
@@ -28,13 +35,14 @@ SOURCES=(
   Drxwnify/Resolver/Providers/YouTubeJsSolver.swift
   Drxwnify/Resolver/Providers/YouTubePoToken.swift
   Drxwnify/Resolver/Providers/YouTubeProvider.swift
+  Drxwnify/Resolver/Providers/QobuzProvider.swift
   Drxwnify/Resolver/Providers/BandcampProvider.swift
   Drxwnify/Resolver/Providers/AudiusProvider.swift
   Drxwnify/Resolver/Soulseek/SlskProtocol.swift
 )
 
-python3 scripts/nostr_vectors.py "$T/nostr.json"
-python3 scripts/test_fixtures.py make Drxwnify/Resources/Schema/song_v40.sql "$T/android.backup"
+"$PYTHON" scripts/nostr_vectors.py "$T/nostr.json"
+"$PYTHON" scripts/test_fixtures.py make Drxwnify/Resources/Schema/song_v40.sql "$T/android.backup"
 swiftc -O -swift-version 5 -o "$T/host-tests" "${SOURCES[@]}" DrxwnifyTests/Host/*.swift 2>&1 | grep -E "error|warning: unre" || true
 NOSTR_VECTORS="$T/nostr.json" LIVE="${LIVE:-0}" "$T/host-tests" "$T/android.backup" "$T/ios.backup"
-python3 scripts/test_fixtures.py verify "$T/ios.backup"
+"$PYTHON" scripts/test_fixtures.py verify "$T/ios.backup"

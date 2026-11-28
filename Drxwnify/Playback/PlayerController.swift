@@ -299,7 +299,7 @@ final class PlayerController: NSObject, ObservableObject {
         let queued = queue
         Task { [weak self] in
             let more = await radio.more(after: queued)
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self = self else { return }
                 self.extending = false
                 guard self.radio === radio else { return }
@@ -503,17 +503,18 @@ final class PlayerController: NSObject, ObservableObject {
                     audio.stream = await HlsStreamBridge.prepare(stream: audio.stream)
                 }
                 if Task.isCancelled { return }
+                let resolved = audio
                 await MainActor.run {
                     guard self.currentIndex == index, self.queue.indices.contains(index), self.queue[index].id == track.id else { return }
                     // Рекомендованный трек ниже 120 kbps не играет (PLAY-010): дальше следующий.
-                    if !audio.isLocal, RecommendedTracks.shared.tooLow(track.id, bitrate: audio.stream.bitrate) {
+                    if !resolved.isLocal, RecommendedTracks.shared.tooLow(track.id, bitrate: resolved.stream.bitrate) {
                         self.endBackgroundTask()
                         self.fail(L("ios_low_quality_skipped"), index: index)
                         return
                     }
-                    let item = self.makeItem(audio)
+                    let item = self.makeItem(resolved)
                     self.player.insert(item, after: nil)
-                    self.adopt(item, audio)
+                    self.adopt(item, resolved)
                     if startAt > 0 {
                         self.player.seek(to: CMTime(seconds: startAt, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
                     }
@@ -685,7 +686,7 @@ final class PlayerController: NSObject, ObservableObject {
             // HLS (VK): размер первого куска / его длительность из плейлиста.
             bitrateTask = Task { [weak self] in
                 guard let kbps = await PlayerController.hlsKbps(stream), !Task.isCancelled else { return }
-                await MainActor.run {
+                await MainActor.run { [weak self] in
                     guard let self = self, self.servingStream?.url == stream.url else { return }
                     self.servingStream?.bitrate = kbps * 1000
                     self.currentAudio?.stream.bitrate = kbps * 1000
@@ -695,7 +696,7 @@ final class PlayerController: NSObject, ObservableObject {
         }
         bitrateTask = Task { [weak self] in
             guard let bytes = await PlayerController.contentLength(stream), bytes > 0, !Task.isCancelled else { return }
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self = self, self.servingStream?.url == stream.url else { return }
                 let d = self.duration > 1 ? self.duration : fallback
                 guard d > 1 else { return }
@@ -777,7 +778,8 @@ final class PlayerController: NSObject, ObservableObject {
                 audio.stream = await HlsStreamBridge.prepare(stream: audio.stream)
             }
             if Task.isCancelled { return }
-            if !audio.isLocal, RecommendedTracks.shared.tooLow(track.id, bitrate: audio.stream.bitrate) {
+            let resolved = audio
+            if !resolved.isLocal, RecommendedTracks.shared.tooLow(track.id, bitrate: resolved.stream.bitrate) {
                 // Рекомендация с плохим звуком убирается из очереди заранее.
                 await MainActor.run {
                     guard let i = self.queue.firstIndex(where: { $0.id == track.id }), i != self.currentIndex else { return }
@@ -788,10 +790,10 @@ final class PlayerController: NSObject, ObservableObject {
             await MainActor.run {
                 guard self.preloaded == nil, self.nextIndex(auto: true) == n, self.queue.indices.contains(n),
                       self.queue[n].id == track.id, let cur = self.currentItem else { return }
-                let item = self.makeItem(audio)
+                let item = self.makeItem(resolved)
                 if self.player.canInsert(item, after: cur) {
                     self.player.insert(item, after: cur)
-                    self.preloaded = (n, item, audio)
+                    self.preloaded = (n, item, resolved)
                 }
             }
         }
@@ -904,7 +906,7 @@ final class PlayerController: NSObject, ObservableObject {
         sponsorTask = Task { [weak self] in
             let segs = await SponsorBlockManager.shared.fetchSegments(videoId: videoId, categories: categories)
             if Task.isCancelled { return }
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self = self, self.serving?.trackId == videoId else { return }
                 self.sponsorSegments = segs
             }
@@ -1025,7 +1027,7 @@ final class PlayerController: NSObject, ObservableObject {
             for url in SpotifyImageCDN.candidates(raw) {
                 guard let r = try? await HTTP.get(url, timeout: 15), r.isSuccess, let image = UIImage(data: r.data) else { continue }
                 if Task.isCancelled { return }
-                await MainActor.run {
+                await MainActor.run { [weak self] in
                     self?.artwork = (raw, image)
                     self?.updateNowPlaying()
                 }

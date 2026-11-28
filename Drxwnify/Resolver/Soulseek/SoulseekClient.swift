@@ -19,7 +19,7 @@ final class SoulseekClient: @unchecked Sendable {
     private var pendingPeerAddresses: [String: CheckedContinuation<SlskProtocol.PeerAddress?, Never>] = [:]
     private var activeDownloads: [DownloadRequest] = []
 
-    final class DownloadRequest {
+    final class DownloadRequest: @unchecked Sendable {
         let username: String
         let filename: String
         let target: URL

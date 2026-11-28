@@ -399,7 +399,7 @@ final class YouTubeProvider: AudioProvider {
                 best = (f, bitrate, finalUrl)
             }
         }
-        guard let (f, bitrate, resolvedUrl) = best else { return nil }
+        guard let (_, bitrate, resolvedUrl) = best else { return nil }
         let ttl = Double(data.int("expiresInSeconds") ?? 21600)
         return AudioStream(url: resolvedUrl, mimeType: "audio/mp4", codecs: "mp4a.40.2", bitrate: bitrate,
                            expiresAt: Date().addingTimeInterval(max(600, ttl - 600)), headers: ["User-Agent": c.userAgent])

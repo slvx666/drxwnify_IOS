@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 
 IOS_DIR = Path(__file__).resolve().parent.parent
@@ -41,6 +42,19 @@ SCREENS = {
     'stats': ('stats', 'stats'),
     'history': ('history', 'history'),
     'concerts': ('concerts', 'concerts'),
+    'newreleases': ('new_release', 'newreleases'),
+    'recognition': ('recognition?autoStart=true', 'recognition'),
+    'recognitionhistory': ('recognition_history', 'recognitionhistory'),
+    'cache': ('cache_playlist/cache', 'cache'),
+    'localfiles': (None, 'localfiles'),
+    'import': ('import_playlist', 'import'),
+    'soundcloudimport': ('soundcloud_import', 'soundcloudimport'),
+    'alarm': ('settings/player', 'alarm'),
+    'youtube': ('login', 'youtube'),
+    'sponsorblock': ('settings/player/sponsorblock', 'sponsorblock'),
+    'sources': ('settings/integrations/sources', 'sources'),
+    'spectrum': (None, 'spectrum'),
+    'friendlikes': ('friend_likes/debug', 'friendlikes:debug'),
 }
 
 for p in (OUT,):
@@ -204,24 +218,64 @@ def wda_start():
     sys.exit(f'error: WDA did not answer in 120 s, see {logs / "wda.log"}')
 
 
-LAPTOP = os.environ.get('DRX_LAPTOP', 'slvt@192.168.0.140')
-SSH_DIR = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'OpenSSH'
-SSH_OPTS = ['-i', r'D:\macos\ssh\id_ed25519', '-o', r'UserKnownHostsFile=D:\macos\ssh\known_hosts', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15']
 WDA_IPA = Path(os.environ.get('DRX_WDA_IPA', r'D:\tools\wda\WDA.ipa'))
 
 
+def wda_repack(source, destination, old_prefix, new_prefix, runner_info=None):
+    runner_plist = 'Payload/WebDriverAgentRunner-Runner.app/Info.plist'
+    with zipfile.ZipFile(source) as zin, zipfile.ZipFile(destination, 'w') as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith(old_prefix):
+                item.filename = new_prefix + item.filename[len(old_prefix):]
+            if item.filename == runner_plist and runner_info is not None:
+                data = runner_info
+            zout.writestr(item, data)
+
+
+def wda_sign_local(signed):
+    plume = Path(r'D:\tools\plume\plumesign.exe')
+    if not plume.exists():
+        return False
+    app = 'Payload/WebDriverAgentRunner-Runner.app'
+    xctest = app + '/PlugIns/WebDriverAgentRunner.xctest'
+    framework = app + '/Frameworks/WDAXCTest.framework'
+    runner_plist = app + '/Info.plist'
+    with zipfile.ZipFile(WDA_IPA) as z:
+        original_info = z.read(runner_plist)
+    work = IOS_DIR / 'out'
+    pass1, pass1_signed, pass2 = work / 'wda-pass1.ipa', work / 'wda-pass1-signed.ipa', work / 'wda-pass2.ipa'
+
+    def sign(source, destination):
+        destination.unlink(missing_ok=True)
+        env = dict(os.environ, RUST_LOG='error,plumesign=info')
+        run([str(plume), 'sign', '--package', str(source), '--apple-id', '-o', str(destination)],
+            input=b'\r\n\r\n\r\n', env=env, timeout=300)
+        if not destination.exists():
+            sys.exit(f'error: plumesign did not create {destination}')
+
+    try:
+        wda_repack(WDA_IPA, pass1, xctest, framework)
+        sign(pass1, pass1_signed)
+        wda_repack(pass1_signed, pass2, framework, xctest, original_info)
+        sign(pass2, signed)
+        with zipfile.ZipFile(signed) as z:
+            if b'application-identifier' in z.read(xctest + '/WebDriverAgentRunner'):
+                sys.exit('error: xctest got entitlements')
+    finally:
+        for path in (pass1, pass1_signed, pass2):
+            path.unlink(missing_ok=True)
+    return True
+
+
 def wda_install():
-    """Re-sign (free Apple ID: 7 days) on the laptop and install. Needs only the laptop, not the VM."""
-    scp, ssh = str(SSH_DIR / 'scp.exe'), str(SSH_DIR / 'ssh.exe')
-    run([scp, *SSH_OPTS, '-q', str(WDA_IPA), f'{LAPTOP}:drxwnify/WDA.ipa'])
-    script = (IOS_DIR / 'scripts' / 'wda-sign.sh').read_bytes().replace(b'\r', b'')
-    r = run([ssh, *SSH_OPTS, LAPTOP, 'cat > ~/drxwnify/wda-sign.sh && bash ~/drxwnify/wda-sign.sh'], input=script)
-    print(r.stdout.decode(errors='replace').strip())
-    signed = WDA_IPA.with_name('WDA-signed.ipa')
-    run([scp, *SSH_OPTS, '-q', f'{LAPTOP}:drxwnify/WDA-signed.ipa', str(signed)])
+    """Re-sign with the local plumesign (free Apple ID: 7 days) and install."""
+    signed = IOS_DIR / 'out' / 'WDA-signed.ipa'
+    if not wda_sign_local(signed):
+        sys.exit(r'error: local signer not found: D:\tools\plume\plumesign.exe')
     wda_stop()
     pmd3('apps', 'install', str(signed))
-    print('WDA installed')
+    print('WDA installed (signed on PC)')
 
 
 def wda_stop():
@@ -315,7 +369,10 @@ def device_cmd(dev, args):
     else:
         sys.exit(f'unknown: {op}')
     if op in ('tap', 'swipe', 'type', 'back', 'home', 'open'):
-        time.sleep(1.5)
+        delay = 1.5
+        if op == 'open' and dev == 'ios':
+            delay = 6 + 3 * len(i.split('+'))
+        time.sleep(delay)
         print('SHOT:', (android_shot if dev == 'android' else ios_shot)(shot))
 
 

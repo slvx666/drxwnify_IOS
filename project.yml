@@ -14,6 +14,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     ENABLE_BITCODE: "NO"
     SWIFT_STRICT_CONCURRENCY: minimal
+    ALWAYS_SEARCH_USER_PATHS: NO
 packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift

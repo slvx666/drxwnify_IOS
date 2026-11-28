@@ -13,7 +13,8 @@ powershell -ExecutionPolicy Bypass -File ios\scripts\sim.ps1 shot home      # �
 
 - `sim.ps1 shot <экран> [имя]` — перезапуск приложения с `DRX_SCREEN=<экран>` и скриншот. Экраны — `RootView.runDebugScreen`:
   `home`, `search`, `search:<запрос>`, `library`, `library:<фильтр>`, `player`, `album:<id>`, `artist:<id>`, `playlist:<id>`,
-  `settings`, `integrations`, `together`, `stats`, `history`, `concerts`; `-` — без экрана.
+  `settings`, `integrations`, `together`, `stats`, `history`, `concerts`, `newreleases`, `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`,
+  `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`, `friendlikes:<pubkey>`; `-` — без экрана.
 - `sim.ps1 url "drxwnify://…" [имя]` — открыть ссылку в запущенном приложении и снять.
 - `sim.ps1 snap <экран>` — снимок, который рисует само приложение (`DRX_SNAPSHOT`, Debug, `Support/DebugSnapshot.swift`), если экран симулятора чёрный.
 - `sim.ps1 cmd "<команда>"` — команда на VM внутри GUI-сессии (`xcrun simctl …`).

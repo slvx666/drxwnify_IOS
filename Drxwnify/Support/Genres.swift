@@ -72,14 +72,14 @@ final class Genres: ObservableObject {
     func of(_ artist: String) async -> [String] {
         let name = artist.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return [] }
-        lock.lock(); let e = cache[Self.keyOf(name)]; lock.unlock()
+        let e = lock.withLockedValue { cache[Self.keyOf(name)] }
         if fresh(e) { return e?.genres ?? [] }
         let lastFm = await fromLastFm(name)
         let mb = (lastFm?.isEmpty ?? true) ? await fromMusicBrainz(name) : nil
         // Ни один не ответил (нет сети): не запоминаем «без жанров».
         if lastFm == nil && mb == nil { return e?.genres ?? [] }
         let found = (lastFm?.isEmpty == false ? lastFm : mb) ?? []
-        lock.lock(); cache[Self.keyOf(name)] = Entry(genres: found, at: Date()); lock.unlock()
+        lock.withLockedValue { cache[Self.keyOf(name)] = Entry(genres: found, at: Date()) }
         save()
         await MainActor.run { version += 1 }
         return found
@@ -88,7 +88,7 @@ final class Genres: ObservableObject {
     /// Жанры альбома: свои теги Last.fm (если их ≥ 2), иначе вместе с жанрами исполнителя.
     func ofAlbum(artist: String, album: String) async -> [String] {
         let key = Self.keyOf(artist) + "|" + album.lowercased()
-        lock.lock(); let e = albumCache[key]; lock.unlock()
+        let e = lock.withLockedValue { albumCache[key] }
         if let e = e, Date().timeIntervalSince(e.at) < Self.ttl { return e.genres }
         let own = await albumFromLastFm(artist, album)
         var genres: [String]
@@ -99,7 +99,7 @@ final class Genres: ObservableObject {
             for g in await of(artist) where !genres.contains(g) { genres.append(g) }
             genres = Array(genres.prefix(Self.maxTags))
         }
-        if own != nil { lock.lock(); albumCache[key] = Entry(genres: genres, at: Date()); lock.unlock() }
+        if own != nil { lock.withLockedValue { albumCache[key] = Entry(genres: genres, at: Date()) } }
         return genres
     }
 

@@ -26,7 +26,7 @@ enum AppLanguage {
 
 /// Строка интерфейса.
 /// `Localizable.strings` сгенерирован из строк Android (те же имена ключей),
-/// `IOS.strings` — строки, которых на Android нет.
+/// `IOS.strings` — собственные строки и iOS-переопределения Android-формулировок.
 func L(_ key: String) -> String {
     let bundle = AppLanguage.bundle
     let own = bundle.localizedString(forKey: key, value: "\u{1}", table: "IOS")

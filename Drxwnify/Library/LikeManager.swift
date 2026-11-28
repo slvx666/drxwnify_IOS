@@ -83,7 +83,7 @@ final class LikeManager: ObservableObject {
         let api = spotify
         Task { [weak self] in
             guard let flags = try? await api.tracksSaved(fresh.compactMap { $0.catalogId }) else { return }
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self = self else { return }
                 for t in fresh {
                     guard let saved = flags[t.catalogId ?? ""] else { continue }

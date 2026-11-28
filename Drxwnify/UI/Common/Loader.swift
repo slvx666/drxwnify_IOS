@@ -41,11 +41,11 @@ final class Loader<Value>: ObservableObject {
             do {
                 let value = try await operation()
                 if Task.isCancelled { return }
-                await MainActor.run { self?.state = .loaded(value) }
+                await MainActor.run { [weak self] in self?.state = .loaded(value) }
             } catch {
                 if Task.isCancelled || error is CancellationError { return }
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                await MainActor.run { self?.state = .failed(message) }
+                await MainActor.run { [weak self] in self?.state = .failed(message) }
             }
         }
     }
@@ -80,7 +80,7 @@ final class PagedLoader<Item>: ObservableObject {
                     let result = try await page(offset, pageSize)
                     if Task.isCancelled { return }
                     let isFirst = first
-                    await MainActor.run {
+                    await MainActor.run { [weak self] in
                         guard let self = self else { return }
                         if isFirst { self.items = result.items } else { self.items.append(contentsOf: result.items) }
                         self.total = result.total
@@ -91,11 +91,11 @@ final class PagedLoader<Item>: ObservableObject {
                 } catch {
                     if Task.isCancelled || error is CancellationError { return }
                     let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    await MainActor.run { self?.error = message }
+                    await MainActor.run { [weak self] in self?.error = message }
                     break
                 }
             }
-            await MainActor.run { self?.isLoading = false }
+            await MainActor.run { [weak self] in self?.isLoading = false }
         }
     }
 }

@@ -32,8 +32,28 @@ enum SpectrumAnalyzer {
     }
 
     static func analyze(fileURL: URL, reportedKbps: Int = 0) async throws -> Result {
-        try await Task.detached(priority: .userInitiated) {
-            try compute(fileURL: fileURL, reportedKbps: reportedKbps)
+        if (try? AVAudioFile(forReading: fileURL)) != nil {
+            return try await Task.detached(priority: .userInitiated) {
+                try compute(fileURL: fileURL, reportedKbps: reportedKbps)
+            }.value
+        }
+
+        let converted = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        guard let export = AVAssetExportSession(asset: AVURLAsset(url: fileURL), presetName: AVAssetExportPresetAppleM4A) else {
+            throw AnalysisError.unreadableAudio
+        }
+        export.outputURL = converted
+        export.outputFileType = .m4a
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            export.exportAsynchronously { continuation.resume() }
+        }
+        guard export.status == .completed else {
+            try? FileManager.default.removeItem(at: converted)
+            throw AnalysisError.unreadableAudio
+        }
+        defer { try? FileManager.default.removeItem(at: converted) }
+        return try await Task.detached(priority: .userInitiated) {
+            try compute(fileURL: converted, reportedKbps: reportedKbps)
         }.value
     }
 

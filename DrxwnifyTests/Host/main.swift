@@ -32,7 +32,8 @@ do {
 
 testSpotifyAuth()
 testResolver()
-testProvidersLive()
+testPlaybackMetadata()
+await testProvidersLive()
 testNostr(vectors: ProcessInfo.processInfo.environment["NOSTR_VECTORS"] ?? "")
 
 print(failures == 0 ? "ALL TESTS PASSED" : "FAILED: \(failures)")

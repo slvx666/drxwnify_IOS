@@ -72,12 +72,13 @@ final class MusicAlarmStore: ObservableObject {
 
     func scheduleAll() {
         let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
-
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
+            center.getPendingNotificationRequests { requests in
+                let oldAlarmIds = requests.filter { $0.content.userInfo["alarmId"] != nil }.map { $0.identifier }
+                center.removePendingNotificationRequests(withIdentifiers: oldAlarmIds)
 
-            for alarm in self.alarms where alarm.isEnabled {
+                for alarm in self.alarms where alarm.isEnabled {
                 let content = UNMutableNotificationContent()
                 content.title = L("alarm")
                 content.body = alarm.playlistName.map { "Плейлист: \($0)" } ?? "Пора просыпаться!"
@@ -101,6 +102,7 @@ final class MusicAlarmStore: ObservableObject {
                         let request = UNNotificationRequest(identifier: "\(alarm.id.uuidString)_\(day)", content: content, trigger: trigger)
                         center.add(request)
                     }
+                }
                 }
             }
         }
@@ -151,6 +153,7 @@ struct AlarmSettingsScreen: View {
                 }
                 .onDelete(perform: store.remove)
             }
+            Section(footer: Text(L("ios_alarm_limitations"))) { EmptyView() }
         }}
         .themedList()
         .listStyle(InsetGroupedListStyle())

@@ -60,9 +60,7 @@ final class RemoteConfig {
         for s in Self.urls {
             guard let url = URL(string: s), let r = try? await HTTP.get(url, timeout: 10), r.isSuccess,
                   let parsed = Self.parse(r.text) else { continue }
-            lock.lock()
-            value = parsed
-            lock.unlock()
+            lock.withLockedValue { value = parsed }
             defaults.set(r.text, forKey: Self.cacheKey)
             defaults.set(Date().timeIntervalSince1970, forKey: Self.fetchedKey)
             return

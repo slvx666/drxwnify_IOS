@@ -35,9 +35,10 @@ final class AccountTransfer: ObservableObject {
                 await step()
             }
             if !localIds.isEmpty {
+                let ids = localIds
                 await MainActor.run {
-                    localIds.forEach { RemotePlaylists.shared.markImported($0) }
-                    if RemotePlaylists.shared.canCreate(to) { RemotePlaylists.shared.push(localIds, to: to) }
+                    ids.forEach { RemotePlaylists.shared.markImported($0) }
+                    if RemotePlaylists.shared.canCreate(to) { RemotePlaylists.shared.push(ids, to: to) }
                 }
             }
             for e in albums {

@@ -198,8 +198,8 @@ final class YouTubePoToken: NSObject, WKScriptMessageHandler, WKNavigationDelega
     // MARK: - WKScriptMessageHandler
 
     nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
         Task { @MainActor in
+            guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
             switch action {
             case "downloadAndRunBotguard":
                 await self.handleDownloadAndRunBotguard()
@@ -259,7 +259,10 @@ final class YouTubePoToken: NSObject, WKScriptMessageHandler, WKNavigationDelega
                 window.PoTokenWebView.onJsInitializationError(error + "\\n" + (error.stack || ''));
             }
             """
-            webView?.evaluateJavaScript(js, completionHandler: nil)
+            guard let webView = webView else { return }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                webView.evaluateJavaScript(js) { _, _ in continuation.resume() }
+            }
         } catch {
             failInit(error)
         }
@@ -303,7 +306,10 @@ final class YouTubePoToken: NSObject, WKScriptMessageHandler, WKNavigationDelega
                 window.PoTokenWebView.onJsInitializationError(error + "\\n" + (error.stack || ''));
             }
             """
-            webView?.evaluateJavaScript(js, completionHandler: nil)
+            guard let webView = webView else { return }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                webView.evaluateJavaScript(js) { _, _ in continuation.resume() }
+            }
         } catch {
             failInit(error)
         }

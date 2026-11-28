@@ -111,7 +111,7 @@ final class VkCatalog {
     }
 
     private func playlistAt(_ a: VkIds.Address) async throws -> VkProvider.VkPlaylist {
-        lock.lock(); let known = playlistMemo["\(a.ownerId)_\(a.id)"]; lock.unlock()
+        let known = lock.withLockedValue { playlistMemo["\(a.ownerId)_\(a.id)"] }
         if let p = known { return p }
         guard let p = try await vk.playlistById(ownerId: a.ownerId, playlistId: a.id, accessKey: a.accessKey) else {
             throw VkProvider.ApiError(code: 404, message: "VK album not found")
@@ -143,12 +143,12 @@ final class VkCatalog {
             all = try await myTracks()
         } else {
             guard let a = VkIds.parsePlaylist(id) else { throw VkProvider.ApiError(code: 400, message: "Not a VK playlist") }
-            lock.lock(); let cached = pages[id]; lock.unlock()
+            let cached = lock.withLockedValue { pages[id] }
             if let c = cached, offset > 0 || Date().timeIntervalSince(c.0) < Self.ttl {
                 all = c.1
             } else {
                 all = try await vk.playlistAudios(ownerId: a.ownerId, playlistId: a.id, accessKey: a.accessKey)
-                lock.lock(); pages[id] = (Date(), all); lock.unlock()
+                lock.withLockedValue { pages[id] = (Date(), all) }
             }
         }
         let page = all.dropFirst(offset).prefix(limit).map { SpotifyPlaylistTrack(addedAt: nil, track: Self.trackOf($0), uid: nil) }
@@ -194,19 +194,19 @@ final class VkCatalog {
     private var myPlaylistsCache: (Date, [VkProvider.VkPlaylist])?
 
     func myTracks(force: Bool = false) async throws -> [VkProvider.Audio] {
-        lock.lock(); let c = myTracksCache; lock.unlock()
+        let c = lock.withLockedValue { myTracksCache }
         if !force, let c = c, Date().timeIntervalSince(c.0) < Self.ttl { return c.1 }
         let list = try await vk.myAudios()
-        lock.lock(); myTracksCache = (Date(), list); lock.unlock()
+        lock.withLockedValue { myTracksCache = (Date(), list) }
         return list
     }
 
     private func myPlaylists() async throws -> [VkProvider.VkPlaylist] {
-        lock.lock(); let c = myPlaylistsCache; lock.unlock()
+        let c = lock.withLockedValue { myPlaylistsCache }
         if let c = c, Date().timeIntervalSince(c.0) < Self.ttl { return c.1 }
         let list = try await vk.myPlaylists()
         remember(list)
-        lock.lock(); myPlaylistsCache = (Date(), list); lock.unlock()
+        lock.withLockedValue { myPlaylistsCache = (Date(), list) }
         return list
     }
 
@@ -271,10 +271,10 @@ final class VkCatalog {
                 try? await Task.sleep(nanoseconds: 400_000_000)
             }
             guard let self = self else { return }
-            self.lock.lock()
-            self.classifying = false
-            if learned > 0 { self.myPlaylistsCache = nil }
-            self.lock.unlock()
+            self.lock.withLockedValue {
+                self.classifying = false
+                if learned > 0 { self.myPlaylistsCache = nil }
+            }
         }
     }
 
@@ -286,7 +286,7 @@ final class VkCatalog {
         guard isAuthenticated else { throw VkProvider.ApiError(code: 401, message: "VK account not linked") }
         let copy = try await vk.addAudio(full)
         if copy != 0, let me = await vk.myId() { VkSavedCopies.set(full, "\(me)_\(copy)") }
-        lock.lock(); myTracksCache = nil; lock.unlock()
+        lock.withLockedValue { myTracksCache = nil }
     }
 
     func removeTrack(_ id: String) async throws {
@@ -304,7 +304,7 @@ final class VkCatalog {
         guard let a = address, a.count >= 2 else { return }
         try await vk.deleteAudio(ownerId: a[0], audioId: a[1])
         VkSavedCopies.set(full, nil)
-        lock.lock(); myTracksCache = nil; lock.unlock()
+        lock.withLockedValue { myTracksCache = nil }
     }
 
     func isTrackSaved(_ id: String) async -> Bool {
@@ -329,7 +329,7 @@ final class VkCatalog {
         } else if let m = mine {
             try await vk.deletePlaylist(ownerId: m.libraryOwnerId ?? m.ownerId, playlistId: m.libraryId ?? m.playlistId)
         }
-        lock.lock(); myPlaylistsCache = nil; lock.unlock()
+        lock.withLockedValue { myPlaylistsCache = nil }
     }
 
     // MARK: - «К альбому» и «К исполнителю» у любого трека ВК (Android 2.3.0, этап 3)
@@ -386,10 +386,10 @@ final class VkCatalog {
 
     /// «Для вас» ВК, свежие несколько часов.
     func recommendations() async -> [SpotifyTrack] {
-        lock.lock(); let c = recommendationsCache; lock.unlock()
+        let c = lock.withLockedValue { recommendationsCache }
         if let c = c, Date().timeIntervalSince(c.0) < 3 * 3600 { return c.1 }
         let list = ((try? await vk.recommendationAudios(count: 100)) ?? []).map(Self.trackOf)
-        if !list.isEmpty { lock.lock(); recommendationsCache = (Date(), list); lock.unlock() }
+        if !list.isEmpty { lock.withLockedValue { recommendationsCache = (Date(), list) } }
         return list
     }
 
@@ -397,7 +397,7 @@ final class VkCatalog {
 
     func createPlaylist(_ title: String) async throws -> String {
         guard isAuthenticated, let p = try await vk.createPlaylist(title) else { throw VkProvider.ApiError(code: 0, message: "VK refused to create the playlist") }
-        lock.lock(); myPlaylistsCache = nil; lock.unlock()
+        lock.withLockedValue { myPlaylistsCache = nil }
         return VkIds.playlist(p)
     }
 
@@ -405,7 +405,7 @@ final class VkCatalog {
         guard let a = VkIds.parsePlaylist(playlistId) else { throw VkProvider.ApiError(code: 400, message: "Not a VK playlist") }
         let ids = trackIds.compactMap { VkIds.fullId($0)?.split(separator: "_").prefix(2).joined(separator: "_") }
         try await vk.addToPlaylist(ownerId: a.ownerId, playlistId: a.id, audioIds: ids)
-        lock.lock(); pages[playlistId] = nil; lock.unlock()
+        lock.withLockedValue { pages[playlistId] = nil }
     }
 }
 

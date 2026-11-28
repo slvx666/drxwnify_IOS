@@ -393,10 +393,10 @@ final class SpotifyAPI {
             if page.items.isEmpty || offset >= page.total || offset >= 2000 { break }
         }
         if filter == nil && folderUri == nil {
-            libraryLock.lock()
-            libraryIds = Set(all.map { $0.id })
-            libraryLoaded = true
-            libraryLock.unlock()
+            libraryLock.withLockedValue {
+                libraryIds = Set(all.map { $0.id })
+                libraryLoaded = true
+            }
         }
         return all
     }
@@ -408,10 +408,9 @@ final class SpotifyAPI {
     private let libraryLock = NSLock()
 
     func inLibrary(_ id: String) async -> Bool {
-        libraryLock.lock(); let loaded = libraryLoaded; libraryLock.unlock()
+        let loaded = libraryLock.withLockedValue { libraryLoaded }
         if !loaded { _ = try? await myLibraryAll() }
-        libraryLock.lock(); defer { libraryLock.unlock() }
-        return libraryIds.contains(id)
+        return libraryLock.withLockedValue { libraryIds.contains(id) }
     }
 
     func noteLibrary(_ id: String, _ inside: Bool) {
@@ -541,19 +540,18 @@ final class SpotifyAPI {
 
     /// Один ответ queryArtistOverview питает профиль, дискографию, топ и похожих: держим его 5 минут.
     private func artistUnion(_ artistId: String) async throws -> JSONObject {
-        artistCacheLock.lock()
-        let cached = artistCache[artistId]
-        if artistCache.count > 50 { artistCache.removeAll() }
-        artistCacheLock.unlock()
+        let cached = artistCacheLock.withLockedValue { () -> (at: Date, union: JSONObject)? in
+            let value = artistCache[artistId]
+            if artistCache.count > 50 { artistCache.removeAll() }
+            return value
+        }
         if let cached = cached, Date().timeIntervalSince(cached.at) < 300 { return cached.union }
 
         let response = try await graphqlPost("queryArtistOverview", variables: ["uri": "spotify:artist:\(artistId)", "locale": ""])
         guard let union = response.obj("data")?.obj("artistUnion") else {
             throw SpotifyError(statusCode: 500, message: "Invalid queryArtistOverview response")
         }
-        artistCacheLock.lock()
-        artistCache[artistId] = (Date(), union)
-        artistCacheLock.unlock()
+        artistCacheLock.withLockedValue { artistCache[artistId] = (Date(), union) }
         return union
     }
 

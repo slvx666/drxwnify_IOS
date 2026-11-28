@@ -15,6 +15,7 @@ python ios/scripts/devices.py ios swipe 375 1000 375 300   # пролистат�
 python ios/scripts/devices.py ios back        # «назад» = свайп от левого края
 python ios/scripts/devices.py ios type текст  # ввод в поле с фокусом
 python ios/scripts/devices.py ios shot        # только скриншот → ios/out/compare/ios-now.png
+python ios/scripts/devices.py ios open 'player+resume+pause+sources'  # локальный трек → журнал без нажатий
 ```
 После каждого действия скрипт сам снимает экран в `ios/out/compare/ios-now.png` — смотреть его (Read), прежде чем нажимать дальше.
 Пользователь может сам трогать телефон — перед нажатием по координатам брать свежий скриншот/`buttons`.
@@ -49,9 +50,9 @@ pymobiledevice3 — `D:\tools\pmd3` (`$env:PYTHONPATH='D:\tools\pmd3'; python -m
 (`/status`, `/source?format=json`, `/session/<id>/wda/tap`, `/wda/dragfromtoforduration`, `/wda/keys`, `/wda/homescreen`).
 Координаты WDA — точки (375x667), скрипт переводит из пикселей скриншота (масштаб 2).
 
-**Переподпись раз в 7 дней — `wda install`** (нужен только ноутбук `slvt@192.168.0.140`, VM не нужна):
-неподписанный `D:\tools\wda\WDA.ipa` → ноутбук → `scripts/wda-sign.sh` (plumesign, тот же Apple ID, что у Drxwnify) → `apps install` с ПК.
-Тонкости подписи (всё уже в `wda-sign.sh`):
+**Переподпись раз в 7 дней — `wda install`** (VM не нужна): локальный `D:\tools\plume\plumesign.exe`;
+неподписанный `D:\tools\wda\WDA.ipa` → двухпроходная упаковка и подпись на ПК (`devices.py`, Python `zipfile`) → `apps install`.
+Тонкости подписи:
 - plumesign подписывает `.xctest` в `PlugIns/` как приложение — с entitlements; iOS отказывает: «has entitlements but is not a main binary».
   Поэтому проход 1 — модуль временно в `Frameworks/WDAXCTest.framework` (подписывается без прав), проход 2 — обратно в `PlugIns/` и подпись раннера.
 - Перед проходом 2 вернуть исходный `Info.plist` раннера, иначе id станет `…xctrunner.PNHU7KJ7PZ.PNHU7KJ7PZ` (второе приложение).

@@ -405,7 +405,7 @@ final class HomeFeed: ObservableObject {
 
     /// Похожие артисты Last.fm, нормализованные; пусто, если Last.fm их не знает.
     static func lastFmSimilar(_ artist: String) async -> Set<String> {
-        memoryLock.lock(); let kept = similarMemory[artist.lowercased()]; memoryLock.unlock()
+        let kept = memoryLock.withLockedValue { similarMemory[artist.lowercased()] }
         if let kept = kept { return kept }
         var c = URLComponents(string: "https://ws.audioscrobbler.com/2.0/")!
         c.queryItems = [
@@ -415,7 +415,7 @@ final class HomeFeed: ObservableObject {
         ]
         guard let url = c.url, let r = try? await HTTP.get(url, timeout: 12), r.isSuccess, let o = JSON.object(r.data) else { return [] }
         let names = Set((o.obj("similarartists")?.objects("artist") ?? []).compactMap { $0.str("name") }.filter { !$0.isEmpty }.map(RadioKeys.norm))
-        if !names.isEmpty { memoryLock.lock(); similarMemory[artist.lowercased()] = names; memoryLock.unlock() }
+        if !names.isEmpty { memoryLock.withLockedValue { similarMemory[artist.lowercased()] = names } }
         return names
     }
 

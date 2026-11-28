@@ -131,7 +131,8 @@ final class RemotePlaylists: ObservableObject {
     private func run(_ start: Job, target: CatalogSource, env: AppEnvironment) async throws {
         let api = env.spotify
         var job = start
-        let tracks = await MainActor.run { env.library.playlistEntries(job.localId).map { $0.track } }
+        let localId = start.localId, jobTarget = start.target
+        let tracks = await MainActor.run { env.library.playlistEntries(localId).map { $0.track } }
         if job.step == .CREATE {
             let remote = try await create(target, job.title, api: api)
             job.step = .FILL
@@ -159,11 +160,11 @@ final class RemotePlaylists: ObservableObject {
             try await add(target, remote, ids, api: api)
             cursor += part.count
             let c = cursor, m = missing, total = tracks.count
-            await MainActor.run { self.update(job.localId, job.target) { $0.cursor = c; $0.missing = m; $0.total = total } }
+            await MainActor.run { self.update(localId, jobTarget) { $0.cursor = c; $0.missing = m; $0.total = total } }
             try? await Task.sleep(nanoseconds: Self.betweenBatches)
         }
         let m = missing, total = tracks.count
-        await MainActor.run { self.update(job.localId, job.target) { $0.step = .DONE; $0.cursor = total; $0.missing = m } }
+        await MainActor.run { self.update(localId, jobTarget) { $0.step = .DONE; $0.cursor = total; $0.missing = m } }
     }
 
     /// Трек без id каталога (свой файл, YouTube) — поиском по названию.

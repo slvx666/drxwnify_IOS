@@ -349,7 +349,7 @@ final class QobuzProvider: AudioProvider {
             let isFlac = config.qualityCode != Quality.mp3_320
             let mime = isFlac ? "audio/flac" : "audio/mpeg"
             let codecs = isFlac ? "flac" : "mp3"
-            let bitrate = isFlac ? (bitDepth > 16 ? 2304000 : 1411000) : 320000
+            let bitrate = isFlac ? bitDepth * sampleRate * 2 : 320000
 
             return AudioStream(
                 url: directUrl,

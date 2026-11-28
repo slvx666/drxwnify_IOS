@@ -72,7 +72,7 @@ final class MusicRecognitionService: ObservableObject {
     private func beginRecording(database: AppDatabase?) {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setCategory(.playAndRecord, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true)
 
             recordedSamples.removeAll()

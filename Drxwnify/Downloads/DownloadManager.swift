@@ -4,7 +4,7 @@ import GRDB
 
 /// Скачивание треков для офлайна (DL-001, DL-002, DL-009, DL-011).
 /// Файлы лежат в `Application Support/downloads`, учёт — в `downloads.json` и в `song` (`isDownloaded`, `dateDownload`, `localPath`).
-final class DownloadManager: ObservableObject {
+final class DownloadManager: ObservableObject, @unchecked Sendable {
     enum State: Equatable {
         case queued
         case resolving

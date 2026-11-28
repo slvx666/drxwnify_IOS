@@ -115,6 +115,7 @@ enum LocalAudioImporter {
             }
 
             let now = SongStore.nowMs()
+            let artwork = artworkURLString
             do {
                 try await database.pool.write { db in
                     try db.execute(sql: """
@@ -123,7 +124,7 @@ enum LocalAudioImporter {
                         ON CONFLICT(id) DO UPDATE SET title = excluded.title, duration = excluded.duration,
                             thumbnailUrl = COALESCE(excluded.thumbnailUrl, song.thumbnailUrl),
                             albumName = excluded.albumName, isLocal = 1, localPath = excluded.localPath
-                        """, arguments: [songId, finalTitle, duration, artworkURLString, finalAlbum, now, destURL.path])
+                        """, arguments: [songId, finalTitle, duration, artwork, finalAlbum, now, destURL.path])
 
                     if !finalArtist.isEmpty {
                         let artistObj = Track.Artist(id: nil, name: finalArtist)

@@ -461,8 +461,9 @@ final class SearchModel: ObservableObject {
                 l.artists = lib.artists().filter { $0.name.lowercased().contains(n) }
                 l.playlists = lib.playlists().filter { $0.name.lowercased().contains(n) }
                 if Task.isCancelled { return }
+                let local = l
                 await MainActor.run {
-                    self.local = l
+                    self.local = local
                     self.submitted = q
                     self.isLoading = false
                 }

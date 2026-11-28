@@ -136,7 +136,7 @@ def main(out):
     assert sec == shared(b_sk, pubkey(a_sk))
     plain = 'Привет, "друг"! 🎵 {"t":"drxw-chat"}'
     iv = "000102030405060708090a0b0c0d0e0f"
-    ct = subprocess.run(["openssl", "enc", "-aes-256-cbc", "-K", sec.hex(), "-iv", iv, "-base64", "-A"],
+    ct = subprocess.run(["/usr/bin/openssl", "enc", "-aes-256-cbc", "-K", sec.hex(), "-iv", iv, "-base64", "-A"],
                         input=plain.encode("utf-8"), capture_output=True, check=True).stdout.decode().strip()
     pk_a = pubkey(a_sk).hex()
     tags = [["d", "drxw:now:" + pubkey(b_sk).hex()], ["p", pubkey(b_sk).hex()], ["t", "drxwnify"]]

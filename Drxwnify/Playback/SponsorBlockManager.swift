@@ -90,9 +90,7 @@ final class SponsorBlockManager {
             }
         }
 
-        lock.lock()
-        cache[videoId] = CacheEntry(segments: parsed, fetchedAt: Date())
-        lock.unlock()
+        lock.withLockedValue { cache[videoId] = CacheEntry(segments: parsed, fetchedAt: Date()) }
 
         return filterAndSort(parsed, categories: categories)
     }

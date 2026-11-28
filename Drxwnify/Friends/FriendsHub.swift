@@ -811,7 +811,7 @@ final class FriendsHub: ObservableObject {
         Task { [weak self] in
             let portrait = await PortraitBuilder.build(database: db)
             let packed = PortraitCodec.pack(portrait)
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self = self else { return }
                 self.portraitBuilding = false
                 self.store.setString(packed, for: "portraitPacked")

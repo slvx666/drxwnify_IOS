@@ -116,8 +116,8 @@
   ```
   После каждого действия смотреть `ios/out/compare/ios-now.png`. Владелец может сам трогать телефон —
   **перед каждым нажатием свежий скриншот**.
-- Экраны `DRX_SCREEN` — `RootView.runDebugScreen` (`home|search|library|player|settings|integrations|together|stats|history|concerts|newreleases`,
-  `search:<запрос>`, `library:<фильтр>`, `album:<id>`, `artist:<id>`, `playlist:<id>`). **Каждый новый экран добавлять туда**
+- Экраны `DRX_SCREEN` — `RootView.runDebugScreen` (`home|search|library|player|settings|integrations|together|stats|history|concerts|newreleases|recognition|recognitionhistory|cache|localfiles|import|soundcloudimport|alarm|youtube|sponsorblock|sources|spectrum`,
+  `search:<запрос>`, `library:<фильтр>`, `album:<id>`, `artist:<id>`, `playlist:<id>`, `friendlikes:<pubkey>`). **Каждый новый экран добавлять туда**
   и в `SCREENS` в `devices.py` (пара «маршрут Android → DRX_SCREEN»), иначе его не проверить без нажатий.
 - Установка сборки: `powershell -ExecutionPolicy Bypass -File ios\scripts\install.ps1` (подпись `D:\tools\plume\plumesign.exe`,
   сам закрывает приложение перед установкой — иначе установка молча висит). Подпись живёт 7 дней.
@@ -295,7 +295,7 @@
 ### Этап A — невыпущенное iOS → `0.13.0`
 В ветке `ios` 5 коммитов от 23.11.2026, не выложены и на телефоне не проверены; версия `0.12.10` тоже не выложена
 (последний релиз `v0.12.9`). `out/Drxwnify-0.12.10.ipa` собран до последнего коммита — пересобрать.
-- [ ] Сборка с HEAD, ошибки и предупреждения из `last-build.log` разобрать; `test.ps1 -Sync` зелёный.
+- [x] Сборка с HEAD, ошибки и предупреждения из `last-build.log` разобрать; `test.ps1 -Sync` зелёный.
 - [ ] `dbf5906`: плеер/мини-плеер на iOS 16 целы; SponsorBlock пропускает сегмент; спектрограмма строится; ID3-теги в
       экспорте MP3 (открыть файл в «Файлах»); журнал аудио пишется.
 - [ ] `ebd684d`: YouTube играет без входа и со входом; PoToken не вешает интерфейс; отказ BotGuard = честный «нет» источника.

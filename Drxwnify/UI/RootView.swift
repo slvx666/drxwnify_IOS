@@ -134,13 +134,16 @@ struct RootView: View {
     }
 
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
-    /// `album:<id>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`.
+    /// `album:<id>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
+    /// `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`, `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`,
+    /// `friendlikes:<pubkey>`.
     private func runDebugScreen() {
         #if DEBUG
         DebugSnapshot.startIfRequested()
         #endif
         guard let full = ProcessInfo.processInfo.environment["DRX_SCREEN"], !full.isEmpty else { return }
         // Шаги через «+», каждый следующий через 3 с: `album:<id>+menu` — открыть альбом, потом меню трека (как «⋮»).
+        // `player+resume+pause+sources` запускает текущий трек и открывает журнал его воспроизведения без нажатий.
         let steps = full.split(separator: "+").map(String.init)
         for (i, step) in steps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3 + 3 * Double(i)) { runDebugStep(step) }
@@ -160,6 +163,8 @@ struct RootView: View {
                 tab = .library
                 if !arg.isEmpty { env.debugLibraryFilter = arg }
             case "player": showPlayer = true
+            case "resume": player.resume()
+            case "pause": player.pause()
             case "album": env.linkTarget = AppLinks.Target(kind: .album, id: arg, title: nil, by: nil)
             case "artist": env.linkTarget = AppLinks.Target(kind: .artist, id: arg, title: nil, by: nil)
             case "playlist": env.linkTarget = AppLinks.Target(kind: .playlist, id: arg, title: nil, by: nil)
@@ -167,6 +172,7 @@ struct RootView: View {
                 env.trackMenu = TrackMenuRequest(track: player.current ?? Track(
                     id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
                     albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
+            case "friendlikes": env.debugSheet = raw
             case "close": env.linkTarget = nil; env.debugSheet = nil; showPlayer = false
             default: env.debugSheet = key
             }
@@ -182,6 +188,21 @@ struct RootView: View {
         case "newreleases": NewReleasesScreen()
         case "history": HistoryScreen()
         case "concerts": List { ConcertsSection() }.listStyle(PlainListStyle())
+        case "recognition": RecognitionScreen()
+        case "recognitionhistory": RecognitionHistorySheet()
+        case "cache": CachePlaylistScreen()
+        case "localfiles": LocalFilesScreen()
+        case "import": ImportPlaylistScreen()
+        case "soundcloudimport": SoundCloudImportScreen()
+        case "alarm": AlarmSettingsScreen()
+        case "youtube": YouTubeLoginScreen()
+        case "sponsorblock": SponsorBlockSettingsScreen(settings: env.prefs.settings)
+        case "sources": MusicSourcesScreen()
+        case "spectrum": SpectrumSheet(track: player.current ?? Track(
+            id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
+            albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
+        case let route where route.hasPrefix("friendlikes:"):
+            FriendLikesScreen(pubkey: String(route.dropFirst("friendlikes:".count)))
         default: Text(env.debugSheet ?? "")
         }
     }
@@ -401,7 +422,7 @@ struct CapsuleTabBar: View {
 }
 
 /// Возврат свайпом от края работает и там, где системная шапка спрятана (экран исполнителя).
-extension UINavigationController: UIGestureRecognizerDelegate {
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     override open func viewDidLoad() {
         super.viewDidLoad()
         interactivePopGestureRecognizer?.delegate = self

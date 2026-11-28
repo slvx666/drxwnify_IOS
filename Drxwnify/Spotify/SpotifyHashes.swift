@@ -85,30 +85,23 @@ final class SpotifyHashes {
 
     /// Запрос реестра. Вызывается при каждом запуске и когда Spotify отверг хеш.
     func sync() async {
-        lock.lock()
-        if let running = fetching {
-            lock.unlock()
-            await running.value
-            return
-        }
-        let task = Task { [weak self] in
-            guard let self = self else { return }
-            defer {
-                self.lock.lock()
-                self.fetching = nil
-                self.lock.unlock()
+        let task = lock.withLockedValue { () -> Task<Void, Never> in
+            if let running = fetching { return running }
+            let task = Task { [weak self] in
+                guard let self = self else { return }
+                defer { self.lock.withLockedValue { self.fetching = nil } }
+                guard let response = try? await HTTP.get(Self.remoteURL, headers: ["Accept": "application/json"], timeout: 10),
+                      response.status == 200 else { return }
+                let body = response.text
+                let parsed = Self.parse(body)
+                if parsed.isEmpty { return }
+                self.apply(parsed)
+                self.settings.set(PK.spotifyGqlHashesJson, body)
+                self.settings.set(PK.spotifyGqlHashesLastFetch, Int(Date().timeIntervalSince1970 * 1000))
             }
-            guard let response = try? await HTTP.get(Self.remoteURL, headers: ["Accept": "application/json"], timeout: 10),
-                  response.status == 200 else { return }
-            let body = response.text
-            let parsed = Self.parse(body)
-            if parsed.isEmpty { return }
-            self.apply(parsed)
-            self.settings.set(PK.spotifyGqlHashesJson, body)
-            self.settings.set(PK.spotifyGqlHashesLastFetch, Int(Date().timeIntervalSince1970 * 1000))
+            fetching = task
+            return task
         }
-        fetching = task
-        lock.unlock()
         await task.value
     }
 }
