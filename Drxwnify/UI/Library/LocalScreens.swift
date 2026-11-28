@@ -54,7 +54,6 @@ private struct LocalTrackListContent: View {
         .listStyle(PlainListStyle())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .onAppear(perform: reload)
         .onChange(of: library.revision) { _ in reload() }
         .onChange(of: downloads.revision) { _ in if kind == .downloaded { reload() } }
@@ -201,7 +200,6 @@ private struct LocalPlaylistContent: View {
         .environment(\.editMode, .constant(editing ? .active : .inactive))
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .navigationBarItems(trailing: Menu {
             if playlist.isEditable {
                 Button(action: { editing.toggle() }) {
@@ -335,7 +333,6 @@ private struct HistoryContent: View {
             Image(systemName: searching ? "xmark" : "magnifyingglass").barHit()
         }
         .accessibilityLabel(L("search")))
-        .hidesTabChrome()
         .onAppear(perform: reload)
         .onChange(of: library.revision) { _ in reload() }
     }
@@ -389,7 +386,6 @@ struct LocalArtistScreen: View {
         .listStyle(PlainListStyle())
         .navigationTitle(artist.name)
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .onAppear { tracks = env.library.artistSongs(artist.id) }
     }
 }
@@ -496,7 +492,6 @@ struct LocalFilesScreen: View {
         .listStyle(PlainListStyle())
         .navigationTitle(L("local_files"))
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .sheet(isPresented: $showingPicker) {
             AudioDocumentPicker { urls in
                 importing = true
@@ -599,7 +594,6 @@ struct CachePlaylistScreen: View {
         .listStyle(PlainListStyle())
         .navigationTitle(L("cached_playlist"))
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .onAppear(perform: reload)
         .onChange(of: env.library.revision) { _ in reload() }
         .onChange(of: downloads.revision) { _ in reload() }

@@ -28,7 +28,6 @@ struct SpotifyPlaylistScreen: View {
         .listStyle(PlainListStyle())
         .navigationTitle(info.value?.name ?? name)
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .navigationBarItems(trailing: HStack(spacing: 16) {
             CollectionMenuButton(tracks: tracks.items.map { Track($0.track) }, title: info.value?.name ?? name, radio: true,
                                  refresh: { load(force: true) })
@@ -101,7 +100,6 @@ struct SpotifyLikedSongsScreen: View {
         .listStyle(PlainListStyle())
         .navigationTitle(L("liked_songs"))
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .onAppear { load(force: false) }
         .onChange(of: tracks.items.count) { _ in env.likes.markLiked(tracks.items.map { $0.track.id }) }
     }
@@ -169,7 +167,6 @@ struct SpotifyAlbumScreen: View {
         // Как просил пользователь: на iPhone название над обложкой не дублируется.
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .navigationBarItems(trailing: HStack(spacing: 16) {
             if let a = loader.value {
                 CollectionMenuButton(tracks: a.tracks.map { Track($0, album: a.simple) }, title: a.name,

@@ -18,6 +18,24 @@ enum AdaptiveOS {
     }
 }
 
+/// Общий стек навигации: `NavigationStack` на iOS 16+, одностековый `NavigationView` на iOS 15.
+struct AdaptiveNavigation<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        if #available(iOS 16.0, *) {
+            NavigationStack { content }
+        } else {
+            NavigationView { content }
+                .navigationViewStyle(.stack)
+        }
+    }
+}
+
 /// Контейнер для рядов стеклянных кнопок: на iOS 26+ объединяет соседние элементы в единый `GlassEffectContainer`,
 /// на iOS 15–25 прозрачно отдаёт содержимое без лишних обёрток.
 struct AdaptiveGlassContainer<Content: View>: View {

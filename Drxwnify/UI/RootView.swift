@@ -38,28 +38,22 @@ struct RootView: View {
         }
     }
 
-    /// Высота стандартной панели вкладок над безопасной зоной (iOS 15–25).
-    static let classicTabBarHeight: CGFloat = 49
-
     var body: some View {
         let _ = RenderCount.hit("root")
         content
             .onAppear {
-                ChromeState.shared.currentTab = Self.name(tab)
                 runDebugScreen()
                 offerMonthReview()
             }
             .storyCover($monthStory)
             .background(EmptyView().sheet(isPresented: Binding(get: { env.debugSheet != nil }, set: { if !$0 { env.debugSheet = nil } })) {
-                NavigationView { debugSheetContent }
-                    .navigationViewStyle(StackNavigationViewStyle())
+                AdaptiveNavigation { debugSheetContent }
                     .environmentObject(env).environmentObject(player).environmentObject(env.likes)
                     .environmentObject(env.downloads).environmentObject(env.friends).environmentObject(env.chats)
                     .modifier(GlobalSheets(level: 1))
                     .preferredColorScheme(.dark)
                     .modifier(ThemedRoot(theme: AppTheme.current))
             })
-            .onChange(of: tab) { ChromeState.shared.currentTab = Self.name($0) }
             .onReceive(env.homeRequest) { _ in
                 showPlayer = false
                 tab = .home
@@ -76,11 +70,10 @@ struct RootView: View {
                              secondaryButton: .cancel(Text(L("cancel"))) { env.friends.answerInvite(accept: false) })
             }
             .background(EmptyView().sheet(item: $env.linkTarget) { target in
-                NavigationView {
+                AdaptiveNavigation {
                     LinkTargetScreen(target: target, onClose: { env.linkTarget = nil })
                         .navigationBarItems(leading: Button(L("close")) { env.linkTarget = nil })
                 }
-                .navigationViewStyle(StackNavigationViewStyle())
                 .environmentObject(env)
                 .environmentObject(player)
                 .environmentObject(env.likes)
@@ -97,7 +90,7 @@ struct RootView: View {
                 SuggestionReplySheet(reply: reply).preferredColorScheme(.dark)
                     .modifier(ThemedRoot(theme: AppTheme.current))
             })
-            .sheet(isPresented: $showPlayer) {
+            .fullScreenCover(isPresented: $showPlayer) {
                 PlayerScreen()
                     .environmentObject(env)
                     .environmentObject(player)
@@ -118,18 +111,10 @@ struct RootView: View {
                     MiniPlayerView(style: .accessory, showPlayer: $showPlayer)
                 }
         } else {
-            // iOS 15–25: своя нижняя панель вместо системной — капсула размером с мини-плеер; на экранах-деталях
-            // уходит сразу в начале перехода, и мини-плеер встаёт на её место (как на Android).
-            ZStack(alignment: .bottom) {
-                ZStack {
-                    tabPage(HomeScreen().tabRoot("home")).opacity(tab == .home ? 1 : 0).allowsHitTesting(tab == .home).accessibilityHidden(tab != .home)
-                    tabPage(SearchScreen().tabRoot("search")).opacity(tab == .search ? 1 : 0).allowsHitTesting(tab == .search).accessibilityHidden(tab != .search)
-                    tabPage(LibraryScreen().tabRoot("library")).opacity(tab == .library ? 1 : 0).allowsHitTesting(tab == .library).accessibilityHidden(tab != .library)
+            tabs
+                .safeAreaInset(edge: .bottom) {
+                    ClassicMiniPlayer(showPlayer: $showPlayer)
                 }
-                // Смена вкладки — плавное растворение, а не мгновенный скачок.
-                .animation(.easeInOut(duration: 0.22), value: tab)
-                BottomChrome(tab: $tab, showPlayer: $showPlayer)
-            }
         }
     }
 
@@ -207,23 +192,15 @@ struct RootView: View {
         }
     }
 
-    static func name(_ t: AppTab) -> String {
-        switch t {
-        case .home: return "home"
-        case .search: return "search"
-        case .library: return "library"
-        }
-    }
-
     private var tabs: some View {
         TabView(selection: $tab) {
-            tabPage(HomeScreen())
+            tabPage(HomeScreen().barsOnSwipe())
                 .tabItem { Label(L("home"), systemImage: "house.fill") }
                 .tag(AppTab.home)
             tabPage(SearchScreen())
                 .tabItem { Label(L("search"), systemImage: "magnifyingglass") }
                 .tag(AppTab.search)
-            tabPage(LibraryScreen())
+            tabPage(LibraryScreen().barsOnSwipe())
                 .tabItem { Label(L("filter_library"), systemImage: "music.note.list") }
                 .tag(AppTab.library)
         }
@@ -231,69 +208,37 @@ struct RootView: View {
 
     private func tabPage<Content: View>(_ content: Content) -> some View {
         // Фон экрана — цвет темы: иначе под строкой поиска, фишками и т. п. просвечивает системный чёрный.
-        NavigationView { content.background(AppTheme.rowBackground.ignoresSafeArea()) }
-            .navigationViewStyle(StackNavigationViewStyle())
+        AdaptiveNavigation { content.background(AppTheme.rowBackground.ignoresSafeArea()) }
     }
 }
 
-/// Отступ снизу под мини-плеер и свою нижнюю панель (на iOS 26 система делает это сама).
+/// Отступ под мини-плеер задаётся один раз у системного `TabView` через `safeAreaInset`.
 struct MiniPlayerInset: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-        } else {
-            // Постоянный отступ (мини-плеер + панель): если менять его вместе с панелью, список дёргается при переходе.
-            content.padding(.bottom, MiniPlayerView.classicHeight + 8 + CapsuleTabBar.height)
-        }
-    }
+    func body(content: Content) -> some View { content }
 }
 
-/// Отступ списка под мини-плеер через safe area (iOS 15+): фон списка остаётся сплошным до низа,
-/// а последние пункты прокручиваются выше мини-плеера. Раньше отступ у всего списка оставлял чёрную полосу.
+/// Списки получают безопасную область от корня; дополнительный отступ здесь не нужен.
 struct ListMiniPlayerSpace: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-        } else {
-            content.safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: MiniPlayerView.classicHeight + 8 + CapsuleTabBar.height)
-            }
-        }
-    }
+    func body(content: Content) -> some View { content }
 }
 
 extension View {
     func listMiniPlayerSpace() -> some View { modifier(ListMiniPlayerSpace()) }
     func miniPlayerInset() -> some View { modifier(MiniPlayerInset()) }
-    /// Прячет нижнюю панель, пока экран открыт (детали, «Вместе», чат).
+    /// Прячет системную панель вкладок в полноэкранном чате.
     func hidesTabChrome() -> some View { modifier(HidesTabChrome()) }
+
+    /// Системная шапка корня вкладки прячется при прокрутке.
+    func barsOnSwipe() -> some View { background(BarsOnSwipe()) }
 }
 
-/// iOS 26: системное скрытие панели вкладок. iOS 15–25: своя панель и так видна только на корне вкладки.
 struct HidesTabChrome: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 16.0, *) {
             content.toolbar(.hidden, for: .tabBar)
         } else {
-            // iOS 15–25: своя панель видна только на корне вкладки (`ChromeState`), вложенный экран прячет её и так.
-            content
+            content.background(TabBarHider())
         }
-    }
-}
-
-extension View {
-    /// Корень вкладки: пока он на экране, нижняя панель видна.
-    func tabRoot(_ name: String) -> some View { modifier(TabRootSignal(name: name)) }
-}
-
-struct TabRootSignal: ViewModifier {
-    let name: String
-
-    func body(content: Content) -> some View {
-        content
-            .background(TabRootMarker(name: name))
-            // В поиске шапка стоит: жест «прятать при прокрутке» там мешает нажатиям по фишкам и строке поиска.
-            .background(BarsOnSwipe(enabled: name != "search"))
     }
 }
 
@@ -322,100 +267,16 @@ private struct BarsOnSwipe: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: Controller, context: Context) { controller.enabled = enabled }
 }
 
-/// Метка корня вкладки в UIKit: по ней `ChromeState` находит экран корня в его навигации.
-private struct TabRootMarker: UIViewControllerRepresentable {
-    let name: String
-
-    func makeUIViewController(context: Context) -> TabRootController {
-        let c = TabRootController()
-        c.name = name
-        ChromeState.shared.register(c, root: name)
-        return c
-    }
-    func updateUIViewController(_ controller: TabRootController, context: Context) {}
-}
-
-final class TabRootController: UIViewController {
-    var name = ""
-    /// Запасной признак, если экран в навигации не нашёлся: по событиям появления (на iOS 16 они бывают не парами).
-    var appeared = false
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        appeared = true
-        ChromeState.shared.refreshAround(self)
-    }
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        ChromeState.shared.refresh()
-    }
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        appeared = false
-        ChromeState.shared.refreshAround(self)
-    }
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        ChromeState.shared.refresh()
-    }
-}
-
-/// Своя нижняя панель и мини-плеер над ней (iOS 15–25). Подписан только на `ChromeState`: переход между экранами
-/// перерисовывает лишь эту полоску, а не всё приложение.
-private struct BottomChrome: View {
-    @Binding var tab: AppTab
+/// Мини-плеер над системной панелью вкладок; в чате он скрыт вместе с панелью.
+private struct ClassicMiniPlayer: View {
     @Binding var showPlayer: Bool
     @ObservedObject private var chrome = ChromeState.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !chrome.chatOpen {
-                MiniPlayerView(style: .classic, showPlayer: $showPlayer)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            if !chrome.hidden {
-                CapsuleTabBar(tab: $tab)
-                    .padding(.top, 2)
-                    .transition(.move(edge: .bottom))
-            }
+        if !chrome.chatOpen {
+            MiniPlayerView(style: .classic, showPlayer: $showPlayer)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .animation(.easeInOut(duration: 0.25), value: chrome.hidden)
-        .animation(.easeOut(duration: 0.2), value: chrome.chatOpen)
-    }
-}
-
-/// Своя нижняя панель (вместо системной, чтобы прятать её сразу и плавно): во всю ширину, как системная.
-struct CapsuleTabBar: View {
-    @Binding var tab: AppTab
-    static var height: CGFloat { UIMetrics.isNarrow ? 52 : 56 }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            item(.home, L("home"), "house.fill")
-            item(.search, L("search"), "magnifyingglass")
-            item(.library, L("filter_library"), "music.note.list")
-        }
-        .frame(height: Self.height)
-        // Как системная панель: во всю ширину до краёв и до низа экрана, материал iOS и линия сверху.
-        .background(BlurView(style: .systemChromeMaterial).ignoresSafeArea(edges: .bottom))
-        .overlay(Rectangle().fill(Color.secondary.opacity(0.3)).frame(height: 0.5), alignment: .top)
-    }
-
-    private func item(_ t: AppTab, _ title: String, _ symbol: String) -> some View {
-        Button(action: {
-            if tab != t { UISelectionFeedbackGenerator().selectionChanged() }
-            tab = t
-        }) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 21, weight: .regular))
-                    .frame(height: 26)
-                Text(title).font(.system(size: 10, weight: tab == t ? .semibold : .regular)).lineLimit(1)
-            }
-            .foregroundColor(tab == t ? .accentColor : .secondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PlainButtonStyle())
     }
 }
 
@@ -536,39 +397,18 @@ struct MediumSheet: ViewModifier {
     }
 }
 
-/// Шапка вкладки как на Android: название слева в одной строке со значками справа (без крупного заголовка iOS).
+/// Системная шапка корня вкладки: крупный заголовок и действия справа.
 struct RootTitleBar<Trailing: View>: ViewModifier {
     let title: String
     let trailing: Trailing
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            // iOS 26 кладёт каждый элемент панели на стеклянную капсулу — название вкладки выглядело кнопкой.
-            content
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                        .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .navigationBarLeading) { titleText }
-                        .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .navigationBarTrailing) { trailing }
-                }
-        } else {
-            content
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                    ToolbarItem(placement: .navigationBarLeading) { titleText }
-                    ToolbarItem(placement: .navigationBarTrailing) { trailing }
-                }
-        }
-    }
-
-    private var titleText: some View {
-        Text(title).font(.system(size: UIMetrics.isNarrow ? 22 : 24, weight: .bold)).lineLimit(1).fixedSize()
-            .allowsHitTesting(false)
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) { trailing }
+            }
     }
 }
 

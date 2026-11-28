@@ -16,7 +16,6 @@ struct TogetherScreen: View {
         }
         .navigationTitle(L("together"))
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .onAppear {
             friends.startLive()
             chats.hold("screen", true)

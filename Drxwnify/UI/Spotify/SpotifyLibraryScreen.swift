@@ -749,7 +749,6 @@ struct SpotifyFolderScreen: View {
         .listStyle(PlainListStyle())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabChrome()
         .onAppear { load(force: false) }
     }
 

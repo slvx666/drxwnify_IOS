@@ -160,6 +160,11 @@ struct PlayerScreen: View {
         .foregroundColor(.primary)
         .padding(.horizontal, -18)
         .padding(.top, compact ? 0 : 2)
+        .gesture(DragGesture().onEnded { gesture in
+            if gesture.translation.height > 80 && abs(gesture.translation.height) > abs(gesture.translation.width) {
+                presentation.wrappedValue.dismiss()
+            }
+        })
     }
 
     // MARK: - Обложка

@@ -25,13 +25,10 @@ struct MiniPlayerView: View {
             case .classic:
                 row
                     .cappedDynamicType(.large)
-                    .padding(.leading, 6).padding(.trailing, 8)
+                    .padding(.leading, 12).padding(.trailing, 12)
                     .frame(height: Self.classicHeight)
                     .background(BlurView(style: .systemChromeMaterial))
-                    .clipShape(Capsule(style: .continuous))
-                    .overlay(Capsule(style: .continuous).stroke(Color.secondary.opacity(0.25), lineWidth: 1))
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 4)
+                    .overlay(Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 0.5), alignment: .top)
             case .accessory:
                 row
                     .cappedDynamicType(.large)
