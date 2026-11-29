@@ -22,7 +22,7 @@ struct CollabPlaylistScreen: View {
             if let playlist {
                 Section {
                     Button(action: play) {
-                        Label(L("collab_play_selected"), systemImage: "play.fill")
+                        Label(L("play"), systemImage: "play.fill")
                     }
                     .disabled(queue.isEmpty)
                     Button(action: { adding = true }) {
