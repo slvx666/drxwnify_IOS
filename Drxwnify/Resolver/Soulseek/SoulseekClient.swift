@@ -104,6 +104,13 @@ final class SoulseekClient: @unchecked Sendable {
                         break
                     }
                 }
+                self.queue.asyncAfter(deadline: .now() + 8) {
+                    guard !resumed else { return }
+                    resumed = true
+                    conn.cancel()
+                    continuation.resume(throwing: NSError(domain: "Soulseek", code: -1001,
+                                                         userInfo: [NSLocalizedDescriptionKey: "Connection timed out"]))
+                }
                 conn.start(queue: self.queue)
             }
         }
