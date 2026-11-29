@@ -174,7 +174,8 @@ final class SoulseekClient: @unchecked Sendable {
 
                 self.queue.asyncAfter(deadline: .now() + windowSeconds) {
                     let results = self.pendingSearches.removeValue(forKey: token) ?? []
-                    AudioDiagnostics.shared.log("SOULSEEK", "Search '\(query)' returned \(results.count) peer responses")
+                    let fileCount = results.reduce(0) { $0 + $1.files.count }
+                    AudioDiagnostics.shared.log("SOULSEEK", "Search '\(query)' returned \(results.count) peer responses, \(fileCount) files")
                     continuation.resume(returning: results)
                 }
             }
@@ -189,7 +190,8 @@ final class SoulseekClient: @unchecked Sendable {
         let conn = NWConnection(host: endpointHost, port: port, using: .tcp)
 
         conn.stateUpdateHandler = { state in
-            if state == .ready {
+            switch state {
+            case .ready:
                 let pierce = SlskProtocol.pierceFirewall(token: req.token)
                 conn.send(content: pierce, completion: .contentProcessed { _ in
                     if req.type == "P" {
@@ -198,6 +200,10 @@ final class SoulseekClient: @unchecked Sendable {
                         self.receiveFile(conn: conn, username: req.username)
                     }
                 })
+            case .failed(let error):
+                AudioDiagnostics.shared.log("SOULSEEK", "Peer \(req.username) connection failed: \(error.localizedDescription)")
+            default:
+                break
             }
         }
         conn.start(queue: queue)
@@ -222,6 +228,8 @@ final class SoulseekClient: @unchecked Sendable {
                                 arr.append(resp)
                                 self.pendingSearches[resp.token] = arr
                             }
+                        } else {
+                            AudioDiagnostics.shared.log("SOULSEEK", "Could not decode search response from \(username)")
                         }
                     case SlskProtocol.P_TRANSFER_REQUEST:
                         if let req = SlskProtocol.parseTransferRequest(payload), req.direction == 1 {
@@ -273,7 +281,8 @@ final class SoulseekClient: @unchecked Sendable {
 
             var received: UInt64 = 0
             func readChunk() {
-                conn.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { chunk, _, isComplete, cErr in
+                let remaining = totalSize - received
+                conn.receive(minimumIncompleteLength: 1, maximumLength: Int(min(64 * 1024, remaining))) { chunk, _, isComplete, cErr in
                     if let data = chunk, !data.isEmpty {
                         handle.write(data)
                         received += UInt64(data.count)

@@ -77,7 +77,8 @@ final class SoulseekProvider: AudioProvider {
         guard isReady() else { return [] }
 
         // Очищаем поисковый запрос: Soulseek ищет подстроки буквально
-        var cleanTerm = "\(query.primaryArtist) \(query.title)"
+        let coreTitle = query.title.components(separatedBy: " - ").first ?? query.title
+        var cleanTerm = "\(query.primaryArtist) \(coreTitle)"
             .replacingOccurrences(of: "[^\\p{L}\\p{N} ]+", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
@@ -88,11 +89,12 @@ final class SoulseekProvider: AudioProvider {
         do {
             responses = try await client.search(query: cleanTerm, windowSeconds: 6.0)
         } catch {
+            AudioDiagnostics.shared.log("SOULSEEK", "Search '\(cleanTerm)' failed: \(error.localizedDescription)")
             return []
         }
         if responses.isEmpty { return [] }
 
-        var candidatesList: [(pick: Pick, freeSlot: Bool, queueLen: UInt32, score: Double)] = []
+        var candidatesList: [(pick: Pick, score: Double)] = []
         for resp in responses {
             for f in resp.files {
                 let ext = f.extensionName
@@ -114,7 +116,7 @@ final class SoulseekProvider: AudioProvider {
                 else if (f.bitrate ?? 0) >= 256 { bonus += 20.0 }
                 else if let b = f.bitrate, b < 192 { bonus -= 40.0 }
 
-                candidatesList.append((pick, resp.freeSlot, resp.queueLength, bonus))
+                candidatesList.append((pick, bonus))
             }
         }
         if candidatesList.isEmpty { return [] }
@@ -136,10 +138,16 @@ final class SoulseekProvider: AudioProvider {
             candidates: fuzzyCandidates,
             maxDurationGap: 15
         )
+        let byKey = Dictionary(candidatesList.map { (makeKey($0.pick), $0) }, uniquingKeysWith: { first, _ in first })
+        let choices = ranked.sorted {
+            let left = $0.score * 100 + (byKey[$0.id]?.score ?? 0)
+            let right = $1.score * 100 + (byKey[$1.id]?.score ?? 0)
+            return left > right
+        }
 
         var out: [ProviderMatch] = []
-        for choice in ranked where !query.excludedTrackIds.contains(choice.id) {
-            guard let item = candidatesList.first(where: { makeKey($0.pick) == choice.id }) else { continue }
+        for choice in choices where !query.excludedTrackIds.contains(choice.id) {
+            guard let item = byKey[choice.id] else { continue }
             await state.remember(choice.id, pick: item.pick)
 
             let segs = item.pick.filename.components(separatedBy: CharacterSet(charactersIn: "\\/")).filter { !$0.isEmpty }
@@ -175,7 +183,8 @@ final class SoulseekProvider: AudioProvider {
         let targetFile = cacheDir.appendingPathComponent("\(fileHash).\(p.ext)")
 
         AudioDiagnostics.shared.log("SOULSEEK", "Downloading '\(p.filename)' from \(p.username)")
-        guard let localUrl = await client.download(username: p.username, filename: p.filename, target: targetFile, timeoutSeconds: 90.0) else {
+        guard let localUrl = await client.download(username: p.username, filename: p.filename, target: targetFile, timeoutSeconds: 180.0) else {
+            AudioDiagnostics.shared.log("SOULSEEK", "Download failed from \(p.username)")
             return nil
         }
 
