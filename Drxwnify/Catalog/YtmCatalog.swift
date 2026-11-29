@@ -79,9 +79,9 @@ final class YtmCatalog {
                 throw SpotifyError(statusCode: 500, message: "Invalid YouTube album response")
             }
             let page = try await playlistPage(playlistId)
-            var album = page.playlist
+            var album = SpotifyAlbum()
             album.id = id
-            album.name = Self.text(header.obj("title"))
+            album.name = Self.text(header.obj("title")) ?? page.playlist.name
             album.albumType = page.tracks.count <= 3 ? "single" : (page.tracks.count <= 6 ? "ep" : "album")
             album.artists = Self.artists(header.obj("straplineTextOne"))
             album.releaseDate = Self.runs(header.obj("subtitle")).compactMap { Int($0) }.last.map(String.init)
@@ -106,7 +106,7 @@ final class YtmCatalog {
         let songs = sections.flatMap { $0.obj("musicShelfRenderer")?.objects("contents") ?? [] }.compactMap(YouTubeProvider.parseSong)
         var album = SpotifyAlbum()
         album.id = id
-        album.name = Self.text(header.obj("title"))
+        album.name = Self.text(header.obj("title")) ?? ""
         album.artists = Self.artists(header.obj("subtitle"))
         album.releaseDate = Self.runs(header.obj("subtitle")).compactMap { Int($0) }.last.map(String.init)
         album.images = Self.images(header.obj("thumbnail")?.obj("croppedSquareThumbnailRenderer"))
