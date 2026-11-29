@@ -187,7 +187,7 @@ struct RootView: View {
         case "stats": StatsScreen()
         case "newreleases": NewReleasesScreen()
         case "history": HistoryScreen()
-        case "concerts": List { ConcertsSection() }.listStyle(PlainListStyle())
+        case "concerts": ConcertsScreen()
         case "recognition": RecognitionScreen()
         case "recognitionhistory": RecognitionHistorySheet()
         case "cache": CachePlaylistScreen()

@@ -13,6 +13,13 @@ actor Concerts {
         (UserDefaults(suiteName: "sp.concerts")?.object(forKey: "enabled") as? Bool) ?? true
     }
 
+    static var taste: ConcertTaste {
+        let defaults = UserDefaults(suiteName: "sp.concerts") ?? .standard
+        let genres = defaults.stringArray(forKey: "taste").map { Set($0) } ?? ConcertGenres.defaultTaste
+        let maxPrice = defaults.object(forKey: "taste_price") as? Int ?? 500
+        return ConcertTaste(genres: genres, maxPrice: maxPrice)
+    }
+
     private static var cacheFile: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("concerts_cache.json")
     }

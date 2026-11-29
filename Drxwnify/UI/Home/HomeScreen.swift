@@ -52,7 +52,8 @@ private struct HomeContent: View {
 
     private var isEmpty: Bool {
         (model.forYou ?? []).isEmpty && model.starter == nil && model.spotifySections.isEmpty && model.newReleases.isEmpty &&
-            (data?.similar ?? []).isEmpty && (data?.genreRows ?? []).isEmpty && (data?.unheardAlbums ?? []).isEmpty
+            (data?.similar ?? []).isEmpty && (data?.genreRows ?? []).isEmpty && (data?.unheardAlbums ?? []).isEmpty &&
+            (model.newcomer || !Concerts.isEnabled)
     }
 
     @ViewBuilder private var emptyState: some View {
@@ -115,6 +116,11 @@ private struct HomeContent: View {
             ForEach(Array((data?.similar ?? []).enumerated()), id: \.offset) { _, row in
                 section(L("home_more_like", row.artist), image: row.image, artistId: row.artistId) {
                     TrackCardsRow(tracks: row.tracks, title: L("home_more_like", row.artist))
+                }
+            }
+            if Concerts.isEnabled {
+                section(L("concerts_title"), label: L("concerts_label"), link: AnyView(ConcertsScreen())) {
+                    ConcertsHomeBlock()
                 }
             }
         }
@@ -182,6 +188,136 @@ private struct HomeContent: View {
             content()
         }
     }
+}
+
+private struct ConcertsHomeBlock: View {
+    @State private var concerts: [Concert] = []
+    @State private var loading = true
+    @State private var started = false
+
+    private var taste: ConcertTaste { Concerts.taste }
+    private var picks: [Concert] {
+        ConcertGenres.recommend(concerts, taste: taste.genres, maxPrice: taste.maxPrice)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("concerts_picks_label", taste.maxPrice))
+                .font(.caption).foregroundColor(.secondary).padding(.horizontal, 16)
+            if !picks.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(picks) { card($0) }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            } else if loading {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                Text(L(concerts.isEmpty ? "concerts_error" : "concerts_no_picks"))
+                    .font(.subheadline).foregroundColor(.secondary).padding(.horizontal, 16)
+            }
+            NavigationLink(destination: ConcertsScreen()) {
+                Label(L("concerts_open"), systemImage: "calendar")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.16)))
+            }
+            .buttonStyle(PlainButtonStyle())
+            .padding(.horizontal, 16)
+        }
+        .onAppear {
+            guard !started else { return }
+            started = true
+            Task {
+                let list = await Concerts.shared.load()
+                await MainActor.run {
+                    concerts = list
+                    loading = false
+                }
+            }
+        }
+    }
+
+    private func card(_ concert: Concert) -> some View {
+        Button(action: { open(concert) }) {
+            VStack(alignment: .leading, spacing: 0) {
+                ArtworkView(url: concert.imageUrl, size: 220, cornerRadius: 0, placeholderSymbol: "calendar")
+                    .frame(width: 220, height: 129)
+                    .clipped()
+                    .overlay(alignment: .topLeading) { dateBadge(concert.date).padding(8) }
+                    .overlay(alignment: .bottomTrailing) {
+                        if let price = concert.price {
+                            Text(priceText(price))
+                                .font(.caption.weight(.semibold)).foregroundColor(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.65)))
+                                .padding(8)
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(concert.title).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
+                        .lineLimit(2).frame(minHeight: 40, alignment: .leading)
+                    Text("\(time(concert)) · \(concert.venue)")
+                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    if !concert.families.isEmpty {
+                        Text(concert.families.sorted().prefix(2).joined(separator: " · "))
+                            .font(.caption2).foregroundColor(.accentColor).lineLimit(1)
+                    }
+                }
+                .padding(12)
+            }
+            .frame(width: 220, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.secondary.opacity(0.14)))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private func open(_ concert: Concert) {
+        guard let url = URL(string: concert.url) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    private func dateBadge(_ date: Date) -> some View {
+        VStack(spacing: 0) {
+            Text(Self.dayFormatter.string(from: date)).font(.headline.weight(.bold)).foregroundColor(.white)
+            Text(Self.monthFormatter.string(from: date).uppercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")))
+                .font(.caption2).foregroundColor(.white.opacity(0.85))
+        }
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.65)))
+    }
+
+    private func priceText(_ price: Int) -> String {
+        price == 0 ? L("ios_concerts_free") : L("ios_concerts_from") + " \(price) ₽"
+    }
+
+    private func time(_ concert: Concert) -> String {
+        concert.timeKnown ? Self.timeFormatter.string(from: concert.date) : L("concerts_time_unknown")
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d"
+        formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
+        return formatter
+    }()
+
+    private static let monthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: AppLanguage.current)
+        formatter.dateFormat = "MMM"
+        formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
+        return formatter
+    }()
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
+        return formatter
+    }()
 }
 
 private struct HomeRefresh: ViewModifier {

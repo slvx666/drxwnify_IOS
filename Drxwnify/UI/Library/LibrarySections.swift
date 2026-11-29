@@ -179,6 +179,14 @@ struct VkPlaylistScreen: View {
     }
 }
 
+struct ConcertsScreen: View {
+    var body: some View {
+        List { ConcertsSection() }
+            .listStyle(PlainListStyle())
+            .navigationTitle(L("concerts_title"))
+    }
+}
+
 /// «Афиша» — концерты Петербурга и Ленобласти (Android `ConcertsUi`): по дням, «все / бесплатные», жанр, тап — страница концерта.
 struct ConcertsSection: View {
     @State private var concerts: [Concert] = []

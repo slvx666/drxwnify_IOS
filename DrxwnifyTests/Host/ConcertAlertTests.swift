@@ -42,6 +42,23 @@ func testConcertAlerts() {
     disabled.enabled = false
     expect(ConcertAlertRules.due(concerts: [concert], rules: [disabled], now: now).isEmpty, "выключенное правило не планируется")
 
+    func at(_ day: Int) -> Int64 {
+        Int64(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 20))!.timeIntervalSince1970 * 1000)
+    }
+    let candidates = [
+        testConcert(id: "unknown", start: at(3), price: nil, genres: ["Rock"]),
+        testConcert(id: "cheap", start: at(2), price: 500, genres: ["Hard Rock"]),
+        testConcert(id: "free", start: at(1), price: 0, genres: ["Rock"]),
+        testConcert(id: "expensive", start: at(1), price: 501, genres: ["Rock"]),
+        testConcert(id: "other", start: at(1), price: 0, genres: ["Pop"]),
+        testConcert(id: "late", start: at(10), price: 0, genres: ["Rock"]),
+        testConcert(id: "old", start: Int64(now.addingTimeInterval(-86400).timeIntervalSince1970 * 1000), price: 0, genres: ["Rock"]),
+    ]
+    let recommended = ConcertGenres.recommend(candidates, taste: ["Рок"], maxPrice: 500, now: now)
+    expect(recommended.map { $0.id } == ["free", "cheap", "unknown"], "подборка афиши: неделя, вкус, цена и неизвестная цена последней")
+    expect(ConcertGenres.recommend(candidates, taste: ["Метал"], maxPrice: 500, now: now).isEmpty,
+           "концерт вне вкуса не попадает в подборку")
+
     let suite = "drxwnify.tests.concerts.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }

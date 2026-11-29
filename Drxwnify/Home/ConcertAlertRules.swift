@@ -22,7 +22,14 @@ struct Concert: Codable, Hashable, Identifiable {
     var families: Set<String> { ConcertGenres.families(genres) }
 }
 
+struct ConcertTaste: Hashable {
+    var genres: Set<String>
+    var maxPrice: Int
+}
+
 enum ConcertGenres {
+    static let defaultTaste: Set<String> = ["Метал", "Рок", "Панк", "Хардкор", "Альтернатива", "Экспериментальная", "Готика", "Джаз/блюз"]
+
     static let order = [
         "Метал", "Рок", "Панк", "Хардкор", "Альтернатива", "Экспериментальная", "Готика", "Электроника",
         "Джаз/блюз", "Фолк", "Акустика", "Ска/регги", "Симфоническая", "Кавер", "Поп", "Рэп", "Шансон", "Мюзикл",
@@ -61,6 +68,25 @@ enum ConcertGenres {
             }
         }
         return out
+    }
+
+    static func fits(_ concert: Concert, taste: Set<String>) -> Bool {
+        !concert.families.isEmpty && !concert.families.isDisjoint(with: taste)
+    }
+
+    static func recommend(_ all: [Concert], taste: Set<String>, maxPrice: Int, days: Int = 7, limit: Int = 12,
+                          now: Date = Date()) -> [Concert] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current
+        let today = calendar.startOfDay(for: now)
+        guard let end = calendar.date(byAdding: .day, value: days, to: today) else { return [] }
+        let window = all.filter {
+            let day = calendar.startOfDay(for: $0.date)
+            return day >= today && day < end && fits($0, taste: taste)
+        }
+        let cheap = window.filter { concert in concert.price.map { price in price <= maxPrice } ?? false }.sorted { $0.start < $1.start }
+        let unknown = window.filter { $0.price == nil }.sorted { $0.start < $1.start }
+        return Array((cheap + unknown).prefix(limit))
     }
 }
 
