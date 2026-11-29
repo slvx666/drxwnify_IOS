@@ -128,7 +128,7 @@ enum SourceSearchRules {
         let tokens = query.lowercased().split { " -_,".contains($0) }.filter { $0.count > 1 }
         guard !tokens.isEmpty else { return 0 }
         let haystack = "\(match.artist) \(match.title)".lowercased()
-        let hits = tokens.filter { haystack.contains($0) }.count
+        let hits = tokens.filter { haystack.range(of: String($0)) != nil }.count
         let artistBonus = match.artist.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(query.trimmingCharacters(in: .whitespaces)) == .orderedSame ? 0.5 : 0
         return Double(hits) / Double(tokens.count) + artistBonus
     }
