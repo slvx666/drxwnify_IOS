@@ -55,6 +55,15 @@ final class AudiusProvider: AudioProvider {
         }
     }
 
+    func searchFree(_ text: String, limit: Int) async throws -> [ProviderMatch] {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        return try await streamableTracks(text, limit: limit).prefix(limit).map { track in
+            ProviderMatch(provider: id, trackId: track.str("id") ?? "", title: track.str("title") ?? "",
+                          artist: track.obj("user")?.str("name") ?? "", durationMs: (track.int("duration") ?? 0) * 1000,
+                          confidence: 0, thumbnailUrl: track.obj("artwork")?.str("480x480"), qualityKbps: nil)
+        }
+    }
+
     func search(_ q: AudioQuery) async throws -> ProviderMatch? {
         let text = q.searchText
         if text.trimmingCharacters(in: .whitespaces).isEmpty { return nil }

@@ -243,3 +243,6 @@
 "ios_menu_add" = "Добавить";
 "ios_menu_go" = "Перейти";
 "ios_menu_sound" = "Звук";
+
+"search_source_needs_setup" = "Доступ к %1$@ ещё не активирован владельцем";
+"source_status_needs_setup" = "доступ ещё не активирован";

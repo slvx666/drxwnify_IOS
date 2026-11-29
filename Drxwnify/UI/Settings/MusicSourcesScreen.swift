@@ -96,6 +96,12 @@ private struct MusicSourcesContent: View {
                     }
                 }
             }
+            Section(header: Text(L("search_sources_title")), footer: Text(L("search_sources_setting_description"))) {
+                Toggle(L("search_sources_setting"), isOn: Binding(
+                    get: { settings.get(PK.experimentalSearchEnabled) ?? true },
+                    set: { settings.set(PK.experimentalSearchEnabled, $0) }
+                ))
+            }
             Section(header: Text(L("audio_search_log")), footer: Text(L("audio_search_log_description"))) {
                 if diag.entries.isEmpty {
                     Text(L("audio_search_log_empty")).font(.footnote).foregroundColor(.secondary)

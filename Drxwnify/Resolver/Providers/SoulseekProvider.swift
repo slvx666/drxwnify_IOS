@@ -169,6 +169,46 @@ final class SoulseekProvider: AudioProvider {
         return out
     }
 
+    func searchFree(_ text: String, limit: Int) async throws -> [ProviderMatch] {
+        let query = text.replacingOccurrences(of: "[^\\p{L}\\p{N} ]+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        guard isReady(), !query.isEmpty else { return [] }
+        let responses = try await client.search(query: query, windowSeconds: 6.0)
+        var candidates: [(pick: Pick, response: SlskProtocol.SearchResponse)] = []
+        for response in responses {
+            for file in response.files where Self.playableExtensions.contains(file.extensionName) {
+                let pick = Pick(username: response.username, filename: file.filename, size: file.size,
+                                ext: file.extensionName, bitrate: file.bitrate, durationSec: file.durationSec)
+                candidates.append((pick, response))
+            }
+        }
+        candidates.sort { left, right in
+            func score(_ item: (pick: Pick, response: SlskProtocol.SearchResponse)) -> Int {
+                var value = (item.response.freeSlot ? 1000 : 0) - min(item.response.queueLength, 50) * 10
+                value += item.pick.ext == "flac" ? 300 : min(item.pick.bitrate ?? 0, 320)
+                return value
+            }
+            return score(left) > score(right)
+        }
+        var seen = Set<String>()
+        var out: [ProviderMatch] = []
+        for item in candidates {
+            let segments = item.pick.filename.components(separatedBy: CharacterSet(charactersIn: "\\/")).filter { !$0.isEmpty }
+            let filename = segments.last ?? item.pick.filename
+            guard seen.insert(filename.lowercased()).inserted else { continue }
+            let key = makeKey(item.pick)
+            await state.remember(key, pick: item.pick)
+            out.append(ProviderMatch(provider: id, trackId: key,
+                                     title: (filename as NSString).deletingPathExtension,
+                                     artist: segments.dropLast().last ?? item.pick.username,
+                                     durationMs: item.pick.durationSec.map { $0 * 1000 }, confidence: 0,
+                                     thumbnailUrl: nil, qualityKbps: item.pick.ext == "flac" ? 1411 : item.pick.bitrate))
+            if out.count >= limit { break }
+        }
+        return out
+    }
+
     // MARK: - Streaming / Downloading
 
     func stream(_ query: AudioQuery, match: ProviderMatch) async throws -> AudioStream? {

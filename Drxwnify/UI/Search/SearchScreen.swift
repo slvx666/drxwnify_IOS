@@ -30,7 +30,20 @@ struct SearchScreen: View {
             if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 history
             } else {
-                chips
+                if model.source == .sources, let artist = model.selectedArtist {
+                    Button(action: { model.closeArtist() }) {
+                        HStack {
+                            Image(systemName: "chevron.left")
+                            Text(artist).font(.headline).lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                } else {
+                    chips
+                }
                 results
             }
         }
@@ -46,12 +59,22 @@ struct SearchScreen: View {
                 TopBarIcons()
             }
         }
-        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("ios_search_hint"))
+        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: model.source == .sources ? L("search_sources_hint") : L("ios_search_hint"))
         .autocapitalization(.none)
         .disableAutocorrection(true)
         .onSubmit(of: .search) { model.submit() }
         .modifier(SearchHistorySuggestions(history: model.history))
-        .onAppear { model.attach(env) }
+        .onAppear {
+            model.attach(env)
+            if model.source == .sources && !visibleFilters.contains(filter) { filter = .songs }
+        }
+        .onChange(of: model.source) { source in
+            if source == .sources && !visibleFilters.contains(filter) { filter = .songs }
+        }
+        .onChange(of: model.onlySource) { _ in
+            if model.source == .sources && !visibleFilters.contains(filter) { filter = .songs }
+        }
         .onReceive(env.$debugSearch.compactMap { $0 }) { q in
             model.attach(env)
             model.query = q
@@ -60,12 +83,26 @@ struct SearchScreen: View {
         }
     }
 
-    /// «Где искать» (Android `SearchSourceButton`): библиотека, Spotify, Яндекс и ВК (если подключены), YouTube Music.
+    /// «Где искать» (Android `SearchSourceButton`): библиотека, каталоги и прямой поиск по источникам.
     private var sourceMenu: some View {
         Menu {
             Picker(L("search_source_picker"), selection: $model.source) {
-                ForEach(model.available(env), id: \.self) { s in
+                ForEach(model.available(env).filter { $0 != .sources }, id: \.self) { s in
                     Label(s.title, systemImage: s.symbol).tag(s)
+                }
+            }
+            if model.available(env).contains(.sources) {
+                Menu {
+                    Button(action: { selectSources(nil) }) {
+                        sourceSelectionLabel(L("search_all_sources"), selected: model.source == .sources && model.onlySource == nil)
+                    }
+                    ForEach(SourceSearch.providers, id: \.self) { provider in
+                        Button(action: { selectSources(provider) }) {
+                            sourceSelectionLabel(provider.displayName, selected: model.source == .sources && model.onlySource == provider)
+                        }
+                    }
+                } label: {
+                    Label(L("search_sources_title"), systemImage: "antenna.radiowaves.left.and.right")
                 }
             }
         } label: {
@@ -78,9 +115,29 @@ struct SearchScreen: View {
         .accessibilityLabel(L("search_source_picker"))
     }
 
+    private func sourceSelectionLabel(_ title: String, selected: Bool) -> some View {
+        HStack {
+            Text(title)
+            if selected { Image(systemName: "checkmark") }
+        }
+    }
+
+    private func selectSources(_ provider: AudioProviderId?) {
+        env.prefs.settings.set(PK.experimentalSearchAcknowledged, true)
+        model.source = .sources
+        model.onlySource = provider
+    }
+
+    private var visibleFilters: [Filter] {
+        guard model.source == .sources else { return Filter.allCases }
+        var filters: [Filter] = [.songs, .artists]
+        if model.onlySource == .VK || (model.onlySource == nil && env.audio.provider(.VK)?.isReady() == true) { filters.append(.albums) }
+        return filters
+    }
+
     private var chips: some View {
         // UIKit-кнопки: SwiftUI-кнопки в горизонтальной прокрутке на iOS 16 срабатывали через раз (журнал 0.12.8).
-        ChipBar(items: Filter.allCases.map { ChipBar.Item(id: $0.rawValue, title: $0.title) }, selected: filter.rawValue) { id in
+        ChipBar(items: visibleFilters.map { ChipBar.Item(id: $0.rawValue, title: $0.title) }, selected: filter.rawValue) { id in
             guard let f = Filter(rawValue: id) else { return }
             // Клавиатура закрывает результаты — убрать её, раз человек выбирает раздел.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -164,7 +221,9 @@ struct SearchScreen: View {
 
     private var results: some View {
         List {
-            if model.source == .library, let l = model.local {
+            if model.source == .sources {
+                sourceResults
+            } else if model.source == .library, let l = model.local {
                 if l.isEmpty {
                     Text(L("no_results_found")).foregroundColor(.secondary).listRowBackground(Color.clear)
                 }
@@ -260,10 +319,72 @@ struct SearchScreen: View {
                     }
                 }
             }
-            LoadStatusRow(isLoading: model.isLoading, error: model.error, retry: { model.search(force: true) })
+            LoadStatusRow(isLoading: model.isLoading || model.artistLoading || (model.source == .sources && filter == .albums && model.vkPlaylistsLoading),
+                          error: model.error, retry: { model.search(force: true) })
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+    }
+
+    @ViewBuilder private var sourceResults: some View {
+        Text(model.onlySource.map { L("search_in_source", $0.displayName) } ?? L("search_in_sources_line"))
+            .font(.caption).foregroundColor(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .listRowBackground(Color.clear)
+        if model.selectedArtist != nil {
+            sourceTrackRows(model.artistTracks)
+        } else if filter == .artists {
+            ForEach(model.sourceArtists) { artist in
+                Button(action: { model.openArtist(artist.name) }) {
+                    entry(artist.thumbnailUrl, artist.name, LPlural("n_song", artist.trackCount), circle: true)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .themedRow()
+            }
+            if model.sourceArtists.isEmpty && !model.isLoading {
+                Text(L("search_sources_empty")).foregroundColor(.secondary).listRowBackground(Color.clear)
+            }
+        } else if filter == .albums {
+            if let vk = env.audio.provider(.VK) as? VkProvider {
+                ForEach(model.vkPlaylists) { playlist in
+                    NavigationLink(destination: VkPlaylistScreen(vk: vk, playlist: playlist)) {
+                        entry(playlist.thumb, playlist.title, LPlural("n_song", playlist.count))
+                    }
+                    .themedRow()
+                }
+            }
+            if model.vkPlaylists.isEmpty && !model.vkPlaylistsLoading && !model.isLoading {
+                Text(model.vkPlaylists.isEmpty && model.onlySource != nil ? sourceEmptyMessage : L("vk_albums_empty"))
+                    .foregroundColor(.secondary).listRowBackground(Color.clear)
+            }
+        } else {
+            sourceTrackRows(model.sourceMatches)
+        }
+    }
+
+    @ViewBuilder private func sourceTrackRows(_ matches: [ProviderMatch]) -> some View {
+        let loading = model.selectedArtist != nil ? model.artistLoading : model.isLoading
+        ForEach(Array(matches.enumerated()), id: \.offset) { index, match in
+            SourceTrackRow(matches: matches, index: index, queueTitle: model.selectedArtist ?? model.submitted)
+        }
+        if matches.isEmpty && !loading {
+            Text(sourceEmptyMessage).foregroundColor(.secondary).listRowBackground(Color.clear)
+        }
+    }
+
+    private var sourceEmptyMessage: String {
+        guard let provider = model.onlySource else { return L("search_sources_empty") }
+        switch SourceSearch.status(of: provider, engine: env.audio) {
+        case .ready:
+            return L("search_sources_empty")
+        case .disabled:
+            return L("search_source_disabled", provider.displayName)
+        case .needsAccount:
+            return L("search_source_needs_account", provider.displayName)
+        case .needsSetup:
+            return L("search_source_needs_setup", provider.displayName)
+        }
     }
 
     private func topArtist(_ r: SpotifySearchResult) -> SpotifyArtist? {
@@ -284,6 +405,48 @@ struct SearchScreen: View {
     }
 }
 
+private struct SourceTrackRow: View {
+    let matches: [ProviderMatch]
+    let index: Int
+    let queueTitle: String
+    @EnvironmentObject private var player: PlayerController
+
+    private var match: ProviderMatch { matches[index] }
+    private var track: Track { SourceSearch.track(of: match) }
+    private var subtitle: String {
+        var parts = [match.artist]
+        if let duration = match.durationMs, duration > 0 { parts.append(formatDuration(ms: duration)) }
+        parts.append(match.provider.displayName)
+        return parts.filter { !$0.isEmpty }.joined(separator: " • ")
+    }
+
+    var body: some View {
+        Button(action: {
+            player.play(matches.map { SourceSearch.track(of: $0) }, startIndex: index, title: queueTitle, origin: .list)
+        }) {
+            HStack(spacing: 12) {
+                ArtworkView(url: match.thumbnailUrl, size: 46)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(match.title).font(.body).lineLimit(1)
+                    HStack(spacing: 4) {
+                        DownloadBadge(trackId: track.id)
+                        Text(subtitle)
+                            .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                TrackMoreButton(track: track)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .modifier(TrackSwipeActions(track: track))
+        .trackContextMenu(track)
+        .tag(track.id)
+        .themedRow()
+    }
+}
+
 private struct SearchHistorySuggestions: ViewModifier {
     let history: [String]
 
@@ -301,9 +464,9 @@ private struct SearchHistorySuggestions: ViewModifier {
 }
 
 final class SearchModel: ObservableObject {
-    /// Где искать (Android `SearchSource`; «эксперимент по источникам» на iOS не перенесён).
+    /// Где искать (Android `SearchSource`), включая эксперимент по источникам.
     enum Source: String, CaseIterable {
-        case library, spotify, yandex, vk, youtube
+        case library, spotify, yandex, vk, youtube, sources
 
         var title: String {
             switch self {
@@ -312,6 +475,7 @@ final class SearchModel: ObservableObject {
             case .yandex: return L("search_source_yandex")
             case .vk: return L("vk_music_name")
             case .youtube: return L("search_source_youtube")
+            case .sources: return L("search_sources_title")
             }
         }
 
@@ -322,6 +486,7 @@ final class SearchModel: ObservableObject {
             case .yandex: return "music.note"
             case .vk: return "person.2.wave.2"
             case .youtube: return "play.rectangle"
+            case .sources: return "antenna.radiowaves.left.and.right"
             }
         }
 
@@ -332,6 +497,7 @@ final class SearchModel: ObservableObject {
             case .yandex: return Color(red: 1, green: 0.8, blue: 0)
             case .vk: return Color(red: 0.0, green: 0.47, blue: 1)
             case .youtube: return Color(red: 1, green: 0.18, blue: 0.18)
+            case .sources: return .orange
             }
         }
     }
@@ -343,17 +509,53 @@ final class SearchModel: ObservableObject {
         var isEmpty: Bool { tracks.isEmpty && artists.isEmpty && playlists.isEmpty }
     }
 
+    struct SourceArtist: Identifiable {
+        let name: String
+        let trackCount: Int
+        let thumbnailUrl: String?
+        var id: String { name.lowercased() }
+    }
+
     @Published var source: Source = Source(rawValue: UserDefaults.standard.string(forKey: "searchSource") ?? "") ?? .spotify {
         didSet {
             guard source != oldValue else { return }
             UserDefaults.standard.set(source.rawValue, forKey: "searchSource")
             result = nil
             local = nil
+            sourceMatches = []
+            vkPlaylists = []
+            closeArtist()
             search(force: true)
         }
     }
+    @Published var onlySource: AudioProviderId? = AudioProviderId(rawValue: UserDefaults.standard.string(forKey: "experimentalSearchSource") ?? "") {
+        didSet {
+            guard onlySource != oldValue else { return }
+            UserDefaults.standard.set(onlySource?.rawValue ?? "", forKey: "experimentalSearchSource")
+            sourceMatches = []
+            vkPlaylists = []
+            closeArtist()
+            if source == .sources { search(force: true) }
+        }
+    }
     @Published private(set) var local: LocalResult?
+    @Published private(set) var sourceMatches: [ProviderMatch] = []
+    @Published private(set) var vkPlaylists: [VkProvider.VkPlaylist] = []
+    @Published private(set) var vkPlaylistsLoading = false
+    @Published private(set) var selectedArtist: String?
+    @Published private(set) var artistTracks: [ProviderMatch] = []
+    @Published private(set) var artistLoading = false
     private lazy var youtube = YouTubeProvider()
+
+    var sourceArtists: [SourceArtist] {
+        let grouped = Dictionary(grouping: sourceMatches.filter { !$0.artist.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            $0.artist.trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        return grouped.map { _, matches in
+            SourceArtist(name: matches[0].artist.trimmingCharacters(in: .whitespaces), trackCount: matches.count,
+                         thumbnailUrl: matches.first(where: { $0.thumbnailUrl != nil })?.thumbnailUrl)
+        }.sorted { $0.trackCount > $1.trackCount }
+    }
 
     /// Яндекс и ВК — только когда аккаунт подключён (как на Android).
     func available(_ env: AppEnvironment) -> [Source] {
@@ -361,6 +563,7 @@ final class SearchModel: ObservableObject {
             switch $0 {
             case .yandex: return env.spotify.yandex != nil
             case .vk: return env.spotify.vkCatalog != nil
+            case .sources: return env.prefs.settings.get(PK.experimentalSearchEnabled) ?? true
             default: return true
             }
         }
@@ -378,6 +581,7 @@ final class SearchModel: ObservableObject {
 
     private weak var env: AppEnvironment?
     private var task: Task<Void, Never>?
+    private var artistTask: Task<Void, Never>?
 
     func attach(_ env: AppEnvironment) {
         if self.env == nil {
@@ -455,7 +659,29 @@ final class SearchModel: ObservableObject {
             self.error = nil
         }
         do {
-            let src = await MainActor.run { self.source }
+            let picked = await MainActor.run { (self.source, self.onlySource) }
+            let src = picked.0
+            if src == .sources {
+                let vk: VkProvider? = (picked.1 == nil || picked.1 == .VK) ? env.audio.provider(.VK) as? VkProvider : nil
+                if let vk, vk.isReady() {
+                    await MainActor.run { self.vkPlaylistsLoading = true }
+                }
+                async let playlists = searchVkPlaylists(vk, query: q)
+                let found = await SourceSearch.search(q, only: picked.1, engine: env.audio)
+                if Task.isCancelled { return }
+                let albums = await playlists
+                await MainActor.run {
+                    self.sourceMatches = found
+                    self.vkPlaylists = albums
+                    self.vkPlaylistsLoading = false
+                    self.result = nil
+                    self.local = nil
+                    self.submitted = q
+                    self.isLoading = false
+                }
+                await SourceSearch.remember(found, engine: env.audio)
+                return
+            }
             if src == .library {
                 let lib = env.library
                 let n = q.lowercased()
@@ -475,7 +701,7 @@ final class SearchModel: ObservableObject {
             }
             let r: SpotifySearchResult
             switch src {
-            case .library, .spotify: r = try await env.spotify.searchIn(.SPOTIFY, q, limit: 20)
+            case .library, .spotify, .sources: r = try await env.spotify.searchIn(.SPOTIFY, q, limit: 20)
             case .yandex: r = try await env.spotify.searchIn(.YANDEX, q, limit: 20)
             case .vk: r = try await env.spotify.searchIn(.VK, q, limit: 20)
             case .youtube: r = try await youtubeSearch(q)
@@ -497,6 +723,43 @@ final class SearchModel: ObservableObject {
                 self.isLoading = false
             }
         }
+    }
+
+    private func searchVkPlaylists(_ vk: VkProvider?, query: String) async -> [VkProvider.VkPlaylist] {
+        guard let vk, vk.isReady() else { return [] }
+        return (try? await vk.searchPlaylists(query)) ?? []
+    }
+
+    func openArtist(_ name: String) {
+        artistTask?.cancel()
+        selectedArtist = name
+        artistLoading = true
+        artistTracks = sourceMatches.filter { $0.artist.caseInsensitiveCompare(name) == .orderedSame }
+        guard let env else {
+            artistLoading = false
+            return
+        }
+        let only = onlySource
+        artistTask = Task { [weak self] in
+            let found = await SourceSearch.search(name, only: only, engine: env.audio).filter {
+                $0.artist.caseInsensitiveCompare(name) == .orderedSame || $0.artist.range(of: name, options: .caseInsensitive) != nil
+            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.selectedArtist == name else { return }
+                var seen = Set(self.artistTracks.map { SourceSearch.catalogId(of: $0) })
+                self.artistTracks.append(contentsOf: found.filter { seen.insert(SourceSearch.catalogId(of: $0)).inserted })
+                self.artistLoading = false
+            }
+            await SourceSearch.remember(found, engine: env.audio)
+        }
+    }
+
+    func closeArtist() {
+        artistTask?.cancel()
+        artistLoading = false
+        selectedArtist = nil
+        artistTracks = []
     }
 
     /// YouTube Music: только треки (как Android-фильтр «Песни»); звук потом ищется обычным путём по названию.

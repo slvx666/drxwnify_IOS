@@ -186,8 +186,17 @@ final class VkProvider: AudioProvider {
     }
 
     private func fetch(_ text: String, count: Int) async throws -> [Audio] {
-        let root = try await throttled("audio.search", ["q": text, "count": String(count), "offset": "0", "auto_complete": "1", "sort": "2"])
-        return (root.obj("response")?.objects("items") ?? []).compactMap(parse)
+        var out: [Audio] = []
+        var offset = 0
+        while out.count < count {
+            let pageSize = min(count - out.count, 200)
+            let root = try await throttled("audio.search", ["q": text, "count": String(pageSize), "offset": String(offset), "auto_complete": "1", "sort": "2"])
+            let page = (root.obj("response")?.objects("items") ?? []).compactMap(parse)
+            out.append(contentsOf: page)
+            if page.count < pageSize { break }
+            offset += page.count
+        }
+        return out
     }
 
     // MARK: - Поиск
@@ -215,6 +224,18 @@ final class VkProvider: AudioProvider {
             if let u = a.url { await state.remember(a.fullId, u) }
             out.append(ProviderMatch(provider: id, trackId: a.fullId, title: a.title, artist: a.artist, durationMs: a.durationSec * 1000,
                                      confidence: min(s.score, 1.0), thumbnailUrl: a.thumb, qualityKbps: nil))
+        }
+        return out
+    }
+
+    func searchFree(_ text: String, limit: Int) async throws -> [ProviderMatch] {
+        guard isReady(), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        let items = try await searchAudios(text, count: limit)
+        var out: [ProviderMatch] = []
+        for audio in items.prefix(limit) {
+            if let url = audio.url { await state.remember(audio.fullId, url) }
+            out.append(ProviderMatch(provider: id, trackId: audio.fullId, title: audio.title, artist: audio.artist,
+                                     durationMs: audio.durationSec * 1000, confidence: 0, thumbnailUrl: audio.thumb, qualityKbps: nil))
         }
         return out
     }
@@ -468,7 +489,7 @@ extension VkProvider {
     func searchAudios(_ text: String, count: Int) async throws -> [Audio] {
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         if await state.searchPausedUntil > Date() { throw ApiError(code: Self.floodControl, message: "search paused (flood control)") }
-        let list = try await fetch(text, count: max(1, min(200, count)))
+        let list = try await fetch(text, count: max(1, min(500, count)))
         VkTrackStore.shared.put(list)
         return list
     }

@@ -89,14 +89,14 @@ final class AudioFallbackEngine {
     }
 
     /// Активные = порядок пользователя ∩ включённые ∩ готовые.
-    private func active(excluding: Set<AudioProviderId> = []) -> [AudioProvider] {
+    func active(excluding: Set<AudioProviderId> = []) -> [AudioProvider] {
         order.compactMap { id in
             guard isEnabled(id), !excluding.contains(id) else { return nil }
             return all.first { $0.id == id && $0.isReady() }
         }
     }
 
-    private func provider(_ id: AudioProviderId) -> AudioProvider? { all.first { $0.id == id } }
+    func provider(_ id: AudioProviderId) -> AudioProvider? { all.first { $0.id == id } }
     /// SoundCloud для импорта профиля и плейлистов.
     var soundCloud: SoundCloudProvider? { all.first { $0 is SoundCloudProvider } as? SoundCloudProvider }
 
@@ -200,6 +200,11 @@ final class AudioFallbackEngine {
     /// Кандидаты для трека, лучший первым. Пусто — нигде нет.
     func resolve(_ q: AudioQuery, forceRace: Bool = false, excluding: Set<AudioProviderId> = []) async -> [ProviderMatch] {
         let key = q.cacheKey
+        if !forceRace, let direct = SourceSearch.directMatch(q), !excluding.contains(direct.provider),
+           isEnabled(direct.provider), provider(direct.provider)?.isReady() == true,
+           !q.excludedTrackIds.contains(direct.trackId), !(await state.isFailed(direct)) {
+            return [direct]
+        }
         // 0. Трек каталога ВК называет свою загрузку (Android 2.3.0): звук без гонки; не сыграла — обычный поиск.
         if !forceRace, let full = VkIds.fullId(q.catalogId), !excluding.contains(.VK), isEnabled(.VK), provider(.VK)?.isReady() == true,
            !q.excludedTrackIds.contains(full) {

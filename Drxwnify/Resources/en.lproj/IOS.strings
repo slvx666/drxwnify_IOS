@@ -243,3 +243,6 @@
 "ios_menu_add" = "Add";
 "ios_menu_go" = "Go to";
 "ios_menu_sound" = "Audio";
+
+"search_source_needs_setup" = "%1$@ is waiting for its private access grant";
+"source_status_needs_setup" = "access pending";

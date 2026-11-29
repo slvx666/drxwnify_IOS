@@ -166,7 +166,7 @@ final class PlayerController: NSObject, ObservableObject {
         RecommendedTracks.shared.clear()
         radioRounds = 0
         extending = false
-        switch origin ?? (tracks.count == 1 ? .album : .list) {
+        switch origin ?? (tracks.count == 1 && !SourceSearch.isSourceTrack(tracks[0].id) ? .album : .list) {
         case .list: radio = nil
         case .album: radio = catalog.map { ListRadio(original: tracks, api: $0) }
         case .artist(let id, let all): radio = catalog.map { ArtistRadio(artistId: id, shuffleAll: all, api: $0) }

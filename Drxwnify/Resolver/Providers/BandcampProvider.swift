@@ -60,6 +60,14 @@ final class BandcampProvider: AudioProvider {
         }
     }
 
+    func searchFree(_ text: String, limit: Int) async throws -> [ProviderMatch] {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        return try await autocomplete(text).prefix(limit).map {
+            ProviderMatch(provider: id, trackId: $0.url, title: $0.title, artist: $0.artist,
+                          durationMs: nil, confidence: 0, thumbnailUrl: $0.thumb, qualityKbps: 128)
+        }
+    }
+
     private func loadPage(_ url: String) async -> TrackPage? {
         guard let u = URL(string: url), let r = try? await HTTP.get(u, headers: ["User-Agent": Self.ua], timeout: 7), r.isSuccess else { return nil }
         let html = r.text

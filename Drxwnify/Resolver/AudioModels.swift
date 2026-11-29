@@ -110,11 +110,50 @@ protocol AudioProvider: AnyObject {
     func stream(_ query: AudioQuery, match: ProviderMatch) async throws -> AudioStream?
     /// Несколько кандидатов для «Версии трека» (по умолчанию — только лучший).
     func versions(_ query: AudioQuery, limit: Int) async throws -> [ProviderMatch]
+    func isFreeSearchReady() -> Bool
+    func searchFree(_ text: String, limit: Int) async throws -> [ProviderMatch]
 }
 
 extension AudioProvider {
     func isReady() -> Bool { true }
     func versions(_ query: AudioQuery, limit: Int) async throws -> [ProviderMatch] {
         (try await search(query)).map { [$0] } ?? []
+    }
+    func isFreeSearchReady() -> Bool { isReady() }
+    func searchFree(_ text: String, limit: Int) async throws -> [ProviderMatch] { [] }
+}
+
+enum SourceSearchRules {
+    static func relevance(_ query: String, _ match: ProviderMatch) -> Double {
+        let tokens = query.lowercased().split { " -_,".contains($0) }.filter { $0.count > 1 }
+        guard !tokens.isEmpty else { return 0 }
+        let haystack = "\(match.artist) \(match.title)".lowercased()
+        let hits = tokens.filter { haystack.contains($0) }.count
+        let artistBonus = match.artist.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(query.trimmingCharacters(in: .whitespaces)) == .orderedSame ? 0.5 : 0
+        return Double(hits) / Double(tokens.count) + artistBonus
+    }
+
+    static func dedupKey(_ match: ProviderMatch) -> String {
+        func normalized(_ value: String) -> String {
+            String(String.UnicodeScalarView(value.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+        }
+        let bucket = (match.durationMs ?? 0) / 1000 / 5
+        return "\(normalized(match.artist))|\(normalized(match.title))|\(bucket)"
+    }
+
+    static func merge(_ matches: [ProviderMatch], query: String, only: AudioProviderId?, order: [AudioProviderId]) -> [ProviderMatch] {
+        let ranked = matches.sorted { left, right in
+            let l = relevance(query, left)
+            let r = relevance(query, right)
+            if l != r { return l > r }
+            if (left.thumbnailUrl != nil) != (right.thumbnailUrl != nil) { return left.thumbnailUrl != nil }
+            let lr = order.firstIndex(of: left.provider) ?? 99
+            let rr = order.firstIndex(of: right.provider) ?? 99
+            return lr < rr
+        }
+        var seen = Set<String>()
+        return ranked.filter { match in
+            seen.insert(only == nil ? dedupKey(match) : "\(match.provider.rawValue):\(match.trackId)").inserted
+        }
     }
 }

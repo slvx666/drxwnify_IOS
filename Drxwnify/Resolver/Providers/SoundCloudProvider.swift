@@ -133,10 +133,19 @@ final class SoundCloudProvider: AudioProvider {
 
     private func searchTracks(_ text: String, limit: Int = 25) async throws -> [ScTrack] {
         let found: [ScTrack]? = try await withClientId { cid in
-            let url = self.query("https://api-v2.soundcloud.com/search/tracks",
-                                 [("q", text), ("client_id", cid), ("limit", String(limit)), ("offset", "0"), ("app_locale", "en")])
-            guard let body = try await self.get(url), let o = JSON.object(body) else { return nil }
-            return o.objects("collection").compactMap(self.parseTrack)
+            var out: [ScTrack] = []
+            var offset = 0
+            while out.count < limit {
+                let pageSize = min(50, limit - out.count)
+                let url = self.query("https://api-v2.soundcloud.com/search/tracks",
+                                     [("q", text), ("client_id", cid), ("limit", String(pageSize)), ("offset", String(offset)), ("app_locale", "en")])
+                guard let body = try await self.get(url), let o = JSON.object(body) else { return out }
+                let raw = o.objects("collection")
+                out.append(contentsOf: raw.compactMap(self.parseTrack))
+                if raw.count < pageSize || raw.isEmpty { break }
+                offset += raw.count
+            }
+            return out
         }
         return (found ?? []).filter(hasOpenTranscoding)
     }
@@ -208,6 +217,17 @@ final class SoundCloudProvider: AudioProvider {
             await state.cache(track.id, track.json)
             out.append(ProviderMatch(provider: id, trackId: track.id, title: track.title, artist: track.artist,
                                      durationMs: track.durationMs, confidence: score, thumbnailUrl: track.artwork, qualityKbps: nil))
+        }
+        return out
+    }
+
+    func searchFree(_ text: String, limit: Int) async throws -> [ProviderMatch] {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        var out: [ProviderMatch] = []
+        for track in try await searchTracks(text, limit: limit).prefix(limit) {
+            await state.cache(track.id, track.json)
+            out.append(ProviderMatch(provider: id, trackId: track.id, title: track.title, artist: track.artist,
+                                     durationMs: track.durationMs, confidence: 0, thumbnailUrl: track.artwork, qualityKbps: nil))
         }
         return out
     }

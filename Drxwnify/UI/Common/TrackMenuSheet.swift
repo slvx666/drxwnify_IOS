@@ -330,8 +330,10 @@ struct TrackMenuItems: View {
             Button(action: { player.addToQueue([track]) }) {
                 Label(L("add_to_queue"), systemImage: "text.append")
             }
-            Button(action: { player.play([track], title: L("radio"), origin: .album) }) {
-                Label(L("start_radio"), systemImage: "dot.radiowaves.left.and.right")
+            if !SourceSearch.isSourceTrack(track.id) {
+                Button(action: { player.play([track], title: L("radio"), origin: .album) }) {
+                    Label(L("start_radio"), systemImage: "dot.radiowaves.left.and.right")
+                }
             }
         }
         Section {

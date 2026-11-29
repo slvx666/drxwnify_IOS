@@ -35,6 +35,7 @@ testResolver()
 testPlaybackMetadata()
 testConcertAlerts()
 testHomeFeedRules()
+testSourceSearchRules()
 await testProvidersLive()
 testNostr(vectors: ProcessInfo.processInfo.environment["NOSTR_VECTORS"] ?? "")
 
