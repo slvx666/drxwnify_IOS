@@ -1,29 +1,8 @@
 import Foundation
 import UserNotifications
 
-/// Концерт в «Афише» (`concerts/Concerts.kt`): Петербург и Ленобласть.
-struct Concert: Codable, Hashable, Identifiable {
-    var id: String
-    var title: String
-    /// Начало, мс с 1970.
-    var start: Int64
-    var venue: String
-    var locality: String
-    /// Самый дешёвый билет, ₽; 0 — бесплатно, nil — не указано.
-    var price: Int?
-    var genres: [String]
-    var imageUrl: String?
-    var url: String
-    var sources: [String]
-    var altUrl: String?
-    var timeKnown: Bool
-
-    var date: Date { Date(timeIntervalSince1970: Double(start) / 1000) }
-    var isFree: Bool { price == 0 }
-}
-
 /// Источники афиши, слияние, кэш на 4 часа, переключатель (SharedPreferences `concerts`, `enabled`, по умолчанию вкл.).
-/// Перенесены concertinfo.ru и kovelt.ru; Telegram-афиши и оповещения — позже.
+/// Перенесены concertinfo.ru, kovelt.ru и Telegram; уведомления используют правила `concerts/rules`.
 actor Concerts {
     static let shared = Concerts()
     private static let ttl: TimeInterval = 4 * 3600
@@ -45,12 +24,18 @@ actor Concerts {
             list = saved
             updatedAt = (try? Self.cacheFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         }
-        if !force, !list.isEmpty, Date().timeIntervalSince(updatedAt) < Self.ttl { return upcoming(list) }
+        if !force, !list.isEmpty, Date().timeIntervalSince(updatedAt) < Self.ttl {
+            ConcertAlerts.scheduleAlerts(for: list)
+            return upcoming(list)
+        }
         async let ci = Self.concertinfo()
         async let kv = Self.kovelt()
         async let tg = Self.telegramPosters()
         let (a, b, c) = await (ci, kv, tg)
-        if a == nil && b == nil && c == nil { return upcoming(list) }
+        if a == nil && b == nil && c == nil {
+            ConcertAlerts.scheduleAlerts(for: list)
+            return upcoming(list)
+        }
         let merged = Self.merge((a ?? []) + (b ?? []) + (c ?? []))
         list = merged
         updatedAt = Date()
@@ -304,36 +289,70 @@ actor Concerts {
     }
 }
 
-/// Alert scheduler for concerts matching user interests.
+/// Два локальных уведомления по каждому правилу Android: в 10:00 за неделю и в день концерта.
 enum ConcertAlerts {
-    static func scheduleAlerts(for concerts: [Concert]) {
+    private static let defaults = UserDefaults(suiteName: "sp.concerts") ?? .standard
+    private static let prefix = "concert_"
+    private static let pendingLimit = 64
+
+    static func rules() -> [ConcertRule] { ConcertAlertRules.load(from: defaults) }
+
+    static func saveRules(_ rules: [ConcertRule]) { ConcertAlertRules.save(rules, to: defaults) }
+
+    static func cancel() {
         let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
-            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
-
-            let notifiedKey = "concert_alerts_notified"
-            var notified = Set(UserDefaults.standard.stringArray(forKey: notifiedKey) ?? [])
-            let now = Date().timeIntervalSince1970
-
-            for c in concerts.prefix(50) {
-                let concertTime = Double(c.start) / 1000.0
-                guard concertTime > now else { continue }
-                if notified.contains(c.id) { continue }
-
-                let triggerDate = Date(timeIntervalSince1970: max(now + 60, concertTime - 3600 * 4))
-                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: triggerDate)
-                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-
-                let content = UNMutableNotificationContent()
-                content.title = c.title
-                content.body = "\(c.venue) · \(c.locality)"
-                content.sound = .default
-
-                let request = UNNotificationRequest(identifier: "concert_\(c.id)", content: content, trigger: trigger)
-                center.add(request) { _ in }
-                notified.insert(c.id)
-            }
-            UserDefaults.standard.set(Array(notified.suffix(200)), forKey: notifiedKey)
+        center.getPendingNotificationRequests { requests in
+            let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
+            center.removePendingNotificationRequests(withIdentifiers: ids)
         }
     }
+
+    static func scheduleAlerts(for concerts: [Concert], requestPermission: Bool = false) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            if settings.authorizationStatus == .notDetermined && requestPermission {
+                center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                    if granted { scheduleAlerts(for: concerts) }
+                }
+                return
+            }
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            let alerts = Concerts.isEnabled ? ConcertAlertRules.due(concerts: concerts, rules: rules()) : []
+            center.getPendingNotificationRequests { requests in
+                let oldIds = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
+                center.removePendingNotificationRequests(withIdentifiers: oldIds)
+                let otherCount = requests.count - oldIds.count
+                let slots = max(0, pendingLimit - otherCount)
+                for alert in alerts.prefix(slots) {
+                    let concert = alert.concert
+                    let content = UNMutableNotificationContent()
+                    content.title = L(alert.kind == .week ? "concerts_notif_week" : "concerts_notif_today")
+                    content.body = line(concert)
+                    content.sound = .default
+                    content.threadIdentifier = "concert_alerts"
+                    content.userInfo = ["route": "concerts", "concertId": concert.id]
+                    var calendar = Calendar(identifier: .gregorian)
+                    calendar.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current
+                    let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: alert.fireDate)
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+                    let identifier = prefix + alert.kind.rawValue + "_" + concert.id
+                    center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)) { _ in }
+                }
+            }
+        }
+    }
+
+    private static func line(_ concert: Concert) -> String {
+        var text = "\(concert.title) — \(concert.venue), \(time.string(from: concert.date))"
+        if concert.isFree { text += " · " + L("concerts_free") }
+        else if let price = concert.price { text += " · \(price) ₽" }
+        return text
+    }
+
+    private static let time: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
+        return formatter
+    }()
 }

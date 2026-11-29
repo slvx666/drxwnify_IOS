@@ -20,6 +20,7 @@ SOURCES=(
   Drxwnify/Support/Localization.swift
   Drxwnify/Support/Lock.swift
   Drxwnify/Downloads/ID3TagWriter.swift
+  Drxwnify/Home/ConcertAlertRules.swift
   Drxwnify/Playback/SponsorBlockManager.swift
   Drxwnify/Spotify/SpotifyModels.swift
   Drxwnify/Spotify/SpotifyAuth.swift

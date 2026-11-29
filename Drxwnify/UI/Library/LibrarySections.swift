@@ -185,15 +185,21 @@ struct ConcertsSection: View {
     @State private var loading = true
     @State private var freeOnly = false
     @State private var genre: String?
+    @State private var rules: [ConcertRule] = []
+    @State private var alertAdded = false
+
+    private var currentRule: ConcertRule {
+        ConcertRule(freeOnly: freeOnly, genres: genre.map { Set([$0]) } ?? [])
+    }
 
     private var shown: [Concert] {
-        concerts.filter { c in (!freeOnly || c.isFree) && (genre.map { c.genres.contains($0) } ?? true) }
+        concerts.filter { c in (!freeOnly || c.isFree) && (genre.map { c.families.contains($0) } ?? true) }
     }
 
     private var genres: [String] {
-        var count: [String: Int] = [:]
-        for c in concerts { for g in c.genres { count[g, default: 0] += 1 } }
-        return count.sorted { $0.value > $1.value }.prefix(12).map { $0.key }
+        var present = Set<String>()
+        for concert in concerts { present.formUnion(concert.families) }
+        return ConcertGenres.order.filter { present.contains($0) }
     }
 
     private var days: [(String, [Concert])] {
@@ -221,6 +227,7 @@ struct ConcertsSection: View {
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
+            alertsEditor
             if loading && concerts.isEmpty { LoadStatusRow(isLoading: true, error: nil, retry: {}) }
             if !loading && concerts.isEmpty { LoadStatusRow(isLoading: false, error: L("concerts_error"), retry: { load(force: true) }) }
             ForEach(days, id: \.0) { day, list in
@@ -228,7 +235,61 @@ struct ConcertsSection: View {
                 ForEach(list) { c in row(c) }
             }
         }
-        .onAppear { load(force: false) }
+        .onAppear {
+            rules = ConcertAlerts.rules()
+            load(force: false)
+        }
+        .alert(L("concerts_alert_added"), isPresented: $alertAdded) { Button("OK") {} }
+    }
+
+    private var alertsEditor: some View {
+        DisclosureGroup(L("concerts_alerts")) {
+            Button {
+                let rule = currentRule
+                guard rule.hasCriteria else { return }
+                if !rules.contains(where: { $0.copyWithoutIdentity == rule.copyWithoutIdentity }) { rules.append(rule) }
+                persistRules(requestPermission: true)
+                alertAdded = true
+            } label: {
+                Label(L("concerts_alert_from_filters"), systemImage: "bell")
+            }
+            .disabled(!currentRule.hasCriteria)
+            if !currentRule.hasCriteria {
+                Text(L("concerts_alert_hint")).font(.caption).foregroundColor(.secondary)
+            }
+            ForEach($rules) { $rule in
+                HStack {
+                    Text(ruleText(rule)).font(.subheadline)
+                    Spacer(minLength: 8)
+                    Toggle("", isOn: $rule.enabled).labelsHidden()
+                        .onChange(of: rule.enabled) { _ in persistRules() }
+                    Button {
+                        rules.removeAll { $0.id == rule.id }
+                        persistRules()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                    }
+                    .buttonStyle(BorderlessButtonStyle())
+                    .accessibilityLabel(L("delete"))
+                }
+            }
+            Text(L("concerts_alert_note")).font(.caption).foregroundColor(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func ruleText(_ rule: ConcertRule) -> String {
+        var parts: [String] = []
+        if rule.freeOnly { parts.append(L("concerts_free")) }
+        if let price = rule.maxPrice { parts.append("≤ \(price) ₽") }
+        if !rule.genres.isEmpty { parts.append(rule.genres.sorted().joined(separator: ", ")) }
+        if !rule.venues.isEmpty { parts.append(rule.venues.sorted().joined(separator: ", ")) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func persistRules(requestPermission: Bool = false) {
+        ConcertAlerts.saveRules(rules)
+        ConcertAlerts.scheduleAlerts(for: concerts, requestPermission: requestPermission)
     }
 
     private func pill(_ title: String, selected: Bool, _ action: @escaping () -> Void) -> some View {
