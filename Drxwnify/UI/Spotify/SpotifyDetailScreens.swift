@@ -10,11 +10,14 @@ struct SpotifyPlaylistScreen: View {
     @StateObject private var info = Loader<SpotifyPlaylist>()
     @StateObject private var tracks = PagedLoader<SpotifyPlaylistTrack>()
     @State private var query = ""
+    @State private var sort = SpotifyTrackSort.original
+    @State private var descending = true
 
     private var shown: [SpotifyPlaylistTrack] {
+        let sorted = SpotifyTrackSort.sorted(tracks.items, by: sort, descending: descending) { $0.track }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        if q.isEmpty { return tracks.items }
-        return tracks.items.filter {
+        if q.isEmpty { return sorted }
+        return sorted.filter {
             $0.track.name.lowercased().contains(q) || $0.track.artistNames.lowercased().contains(q)
         }
     }
@@ -28,6 +31,11 @@ struct SpotifyPlaylistScreen: View {
                 detail: tracks.total > 0 ? LPlural("n_song", tracks.total) : nil
             )
             PlayShuffleRow(tracks: shown.map { $0.track }, queueTitle: info.value?.name ?? name)
+            if !tracks.items.isEmpty {
+                SpotifySortHeader(settings: env.prefs.settings, typeKey: PK.spotifyPlaylistSortType,
+                                  descendingKey: PK.spotifyPlaylistSortDescending,
+                                  sort: $sort, descending: $descending)
+            }
             ForEach(Array(shown.enumerated()), id: \.offset) { i, item in
                 SpotifyTrackRow(track: item.track, context: shown.map { $0.track }, index: i, queueTitle: info.value?.name ?? name)
             }
@@ -48,7 +56,11 @@ struct SpotifyPlaylistScreen: View {
                                  refresh: { load(force: true) })
             ShareLinkButton(text: AppLinks.shareText(.playlist, id: playlistId, title: info.value?.name ?? name, by: nil))
         })
-        .onAppear { load(force: false) }
+        .onAppear {
+            sort = SpotifyTrackSort(rawValue: env.prefs.settings.get(PK.spotifyPlaylistSortType) ?? "") ?? .original
+            descending = env.prefs.settings.get(PK.spotifyPlaylistSortDescending) ?? true
+            load(force: false)
+        }
     }
 
     private func load(force: Bool) {
@@ -73,9 +85,11 @@ struct SpotifyLikedSongsScreen: View {
     @StateObject private var tracks = PagedLoader<SpotifyPlaylistTrack>()
     @State private var filter: DownloadFilter = .all
     @State private var query = ""
+    @State private var sort = SpotifyTrackSort.original
+    @State private var descending = false
 
     private var filteredTracks: [SpotifyTrack] {
-        let all = tracks.items.map { $0.track }
+        let all = SpotifyTrackSort.sorted(tracks.items.map { $0.track }, by: sort, descending: descending) { $0 }
         let downloaded: [SpotifyTrack]
         switch filter {
         case .all: downloaded = all
@@ -104,6 +118,11 @@ struct SpotifyLikedSongsScreen: View {
                     .foregroundColor(.secondary)
                     .listRowBackground(Color.clear)
             }
+            if !tracks.items.isEmpty {
+                SpotifySortHeader(settings: env.prefs.settings, typeKey: PK.spotifyLikedSortType,
+                                  descendingKey: PK.spotifyLikedSortDescending,
+                                  sort: $sort, descending: $descending)
+            }
             ChipBar(items: filterChips, selected: filter.rawValue, horizontalPadding: 0) { picked in
                 if let f = DownloadFilter(rawValue: picked) { filter = f }
             }
@@ -126,7 +145,11 @@ struct SpotifyLikedSongsScreen: View {
         .disableAutocorrection(true)
         .navigationTitle(L("liked_songs"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { load(force: false) }
+        .onAppear {
+            sort = SpotifyTrackSort(rawValue: env.prefs.settings.get(PK.spotifyLikedSortType) ?? "") ?? .original
+            descending = env.prefs.settings.get(PK.spotifyLikedSortDescending) ?? false
+            load(force: false)
+        }
         .onChange(of: tracks.items.count) { _ in env.likes.markLiked(tracks.items.map { $0.track.id }) }
     }
 
@@ -136,6 +159,45 @@ struct SpotifyLikedSongsScreen: View {
             let page = try await api.likedSongs(limit: limit, offset: offset)
             return (page.items, page.total)
         }
+    }
+}
+
+private struct SpotifySortHeader: View {
+    @ObservedObject var settings: TypedStore
+    let typeKey: PrefKey<String>
+    let descendingKey: PrefKey<Bool>
+    @Binding var sort: SpotifyTrackSort
+    @Binding var descending: Bool
+
+    var body: some View {
+        HStack {
+            Menu {
+                ForEach(SpotifyTrackSort.allCases, id: \.self) { value in
+                    Button(action: {
+                        sort = value
+                        settings.set(typeKey, value.rawValue)
+                    }) {
+                        if value == sort {
+                            Label(value.title, systemImage: "checkmark")
+                        } else {
+                            Text(value.title)
+                        }
+                    }
+                }
+            } label: {
+                Text(sort.title).font(.subheadline.weight(.medium))
+            }
+            Button(action: {
+                descending.toggle()
+                settings.set(descendingKey, descending)
+            }) {
+                Image(systemName: descending ? "arrow.down" : "arrow.up")
+            }
+            .buttonStyle(BorderlessButtonStyle())
+            Spacer()
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparatorHiddenCompat()
     }
 }
 
