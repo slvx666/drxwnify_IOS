@@ -165,6 +165,7 @@ struct RootView: View {
                     albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
             #endif
             case "friendlikes": env.debugSheet = raw
+            case "discography": env.debugSheet = raw
             case "close": env.linkTarget = nil; env.debugSheet = nil; showPlayer = false
             default: env.debugSheet = key
             }
