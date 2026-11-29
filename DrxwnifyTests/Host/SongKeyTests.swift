@@ -17,3 +17,23 @@ func testSongKey() {
     expect(SongKey.sameSong(SongKey.artists(["Daft Punk"]), 0, single), "неизвестная длительность не мешает совпадению")
     expect(SongKey.title("Ёлка (feat. Гость)") == "елка", "кириллица и приглашённый исполнитель нормализуются")
 }
+
+
+func testLikedView() {
+    section("Одна строка песни в Любимых")
+    func track(_ id: String, _ title: String, _ artist: String, _ seconds: Int) -> SpotifyTrack {
+        var value = SpotifyTrack()
+        value.id = id
+        value.name = title
+        value.artists = [SpotifySimpleArtist(name: artist)]
+        value.durationMs = seconds * 1000
+        return value
+    }
+    let songs = [
+        track("single", "Get Lucky - Remastered", "Daft Punk", 248),
+        track("album", "Get Lucky (feat. Pharrell)", "Daft Punk", 250),
+        track("other", "Get Lucky", "Other Artist", 248),
+        track("live", "Get Lucky (Live)", "Daft Punk", 400),
+    ]
+    expect(LikedView.visible(songs).map { $0.id } == ["single", "other", "live"], "сингл и альбом показаны одной строкой, другие песни сохранены")
+}

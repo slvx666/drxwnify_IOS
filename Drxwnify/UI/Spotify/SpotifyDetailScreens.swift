@@ -89,7 +89,7 @@ struct SpotifyLikedSongsScreen: View {
     @State private var descending = false
 
     private var filteredTracks: [SpotifyTrack] {
-        let all = SpotifyTrackSort.sorted(tracks.items.map { $0.track }, by: sort, descending: descending) { $0 }
+        let all = SpotifyTrackSort.sorted(LikedView.visible(tracks.items.map { $0.track }), by: sort, descending: descending) { $0 }
         let downloaded: [SpotifyTrack]
         switch filter {
         case .all: downloaded = all

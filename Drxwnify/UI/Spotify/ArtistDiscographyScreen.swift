@@ -136,11 +136,11 @@ private struct ArtistReleaseSection: View {
             .padding(.vertical, 8)
         }
         .task(id: album.id) {
-            if let existing = album.tracks?.items, !existing.isEmpty {
-                tracks = existing
+            if !album.tracks.isEmpty {
+                tracks = album.tracks
                 return
             }
-            tracks = (try? await env.spotify.album(album.id))?.tracks.items ?? []
+            tracks = (try? await env.spotify.album(album.id))?.tracks ?? []
         }
     }
 }
