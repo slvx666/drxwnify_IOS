@@ -38,6 +38,7 @@ SOURCES=(
   Drxwnify/Yandex/YandexIds.swift
   Drxwnify/Friends/Secp256k1.swift
   Drxwnify/Friends/Nostr.swift
+  Drxwnify/Friends/CollabPlaylist.swift
   Drxwnify/Storage/Keychain.swift
   Drxwnify/Resolver/Providers/YouTubeAuth.swift
   Drxwnify/Resolver/Providers/YouTubeJsSolver.swift
@@ -51,6 +52,6 @@ SOURCES=(
 
 "$PYTHON" scripts/nostr_vectors.py "$T/nostr.json"
 "$PYTHON" scripts/test_fixtures.py make Drxwnify/Resources/Schema/song_v40.sql "$T/android.backup"
-swiftc -O -swift-version 5 -o "$T/host-tests" "${SOURCES[@]}" DrxwnifyTests/Host/*.swift 2>&1 | grep -E "error|warning: unre" || true
+swiftc -O -swift-version 5 -D DRX_HOST_TESTS -o "$T/host-tests" "${SOURCES[@]}" DrxwnifyTests/Host/*.swift 2>&1 | grep -E "error|warning: unre" || true
 NOSTR_VECTORS="$T/nostr.json" LIVE="${LIVE:-0}" "$T/host-tests" "$T/android.backup" "$T/ios.backup"
 "$PYTHON" scripts/test_fixtures.py verify "$T/ios.backup"

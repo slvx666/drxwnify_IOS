@@ -6,7 +6,7 @@ enum AppLinks {
     static let youtubePrefix = "yt:"
 
     enum Kind: String, CaseIterable {
-        case album, playlist, track, artist
+        case album, playlist, track, artist, collab
     }
 
     struct Target: Identifiable, Equatable {
@@ -52,6 +52,9 @@ enum AppLinks {
     }
 
     static func parse(_ url: URL) -> Target? {
+        if let collab = CollabRules.parseLink(url) {
+            return Target(kind: .collab, id: collab.owner + "/" + collab.id, title: nil, by: nil)
+        }
         let segments = url.pathComponents.filter { $0 != "/" }
         let host = url.host?.lowercased()
         var kindName: String?

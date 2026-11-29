@@ -34,6 +34,8 @@ final class TogetherNav: ObservableObject {
     @Published var chat: String?
     @Published var friend: String?
     @Published var profile = false
+    @Published var collab: String?
+    @Published var collabOwner = ""
 }
 
 /// Вкладки «Вместе», как на Android: Чаты, Друзья, Слушать вместе; листаются свайпом.
@@ -66,6 +68,8 @@ private struct TogetherTabs: View {
             NavigationLink(destination: FriendScreen(pubkey: nav.friend ?? ""),
                            isActive: Binding(get: { nav.friend != nil }, set: { if !$0 { nav.friend = nil } })) { EmptyView() }
             NavigationLink(destination: MyProfileScreen(), isActive: $nav.profile) { EmptyView() }
+            NavigationLink(destination: CollabPlaylistScreen(owner: nav.collabOwner, playlistId: nav.collab ?? ""),
+                           isActive: Binding(get: { nav.collab != nil }, set: { if !$0 { nav.collab = nil } })) { EmptyView() }
         }.opacity(0))
     }
 
@@ -504,6 +508,7 @@ private struct FriendsListView: View {
                     Text(L("ios_friends_empty")).foregroundColor(.secondary)
                 }
             }
+            CollabPlaylistsSection()
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }}
         .themedList()
@@ -512,6 +517,48 @@ private struct FriendsListView: View {
         .sheet(isPresented: $showAdd) { AddFriendSheet().environmentObject(friends) }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in clock = FriendsHub.nowMs() }
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) { ShareSheet(items: shareItems ?? []) }
+    }
+}
+
+private struct CollabPlaylistsSection: View {
+    @EnvironmentObject private var friends: FriendsHub
+    @EnvironmentObject private var nav: TogetherNav
+    @ObservedObject private var manager = CollabPlaylistManager.shared
+    @State private var creating = false
+    @State private var name = ""
+
+    var body: some View {
+        Section(header: Text("\(L("collab_playlists_title")) · \(manager.playlists.count)/\(CollabPlaylistManager.maxPlaylists)")) {
+            ForEach(manager.playlists) { playlist in
+                Button(action: {
+                    nav.collabOwner = playlist.ownerPubkey
+                    nav.collab = playlist.id
+                }) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(playlist.name).foregroundColor(.primary)
+                            Text(LPlural("n_song", playlist.tracks.count)).font(.caption).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        if playlist.roundRobin { Text(L("collab_party_round_robin")).font(.caption).foregroundColor(.accentColor) }
+                        Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
+            if manager.playlists.count < CollabPlaylistManager.maxPlaylists {
+                Button(action: { creating = true }) {
+                    Label(L("collab_playlist_create"), systemImage: "plus")
+                }
+            }
+        }
+        .alert(L("collab_playlist_create"), isPresented: $creating) {
+            TextField(L("collab_playlist_name_hint"), text: $name)
+            Button(L("cancel"), role: .cancel) { name = "" }
+            Button(L("create")) {
+                _ = manager.create(name: name)
+                name = ""
+            }
+        }
     }
 }
 

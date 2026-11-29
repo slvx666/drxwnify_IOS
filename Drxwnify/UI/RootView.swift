@@ -166,6 +166,7 @@ struct RootView: View {
             #endif
             case "friendlikes": env.debugSheet = raw
             case "discography": env.debugSheet = raw
+            case "collab": env.debugSheet = raw
             case "close": env.linkTarget = nil; env.debugSheet = nil; showPlayer = false
             default: env.debugSheet = key
             }
@@ -199,6 +200,9 @@ struct RootView: View {
         case let route where route.hasPrefix("discography:"):
             let id = String(route.dropFirst("discography:".count))
             ArtistDiscographyScreen(artistId: id, name: "")
+        case let route where route.hasPrefix("collab:"):
+            let parts = route.dropFirst("collab:".count).split(separator: ":", maxSplits: 1).map(String.init)
+            if parts.count == 2 { CollabPlaylistScreen(owner: parts[0], playlistId: parts[1]) }
         case let route where route.hasPrefix("localalbum:"):
             let id = String(route.dropFirst("localalbum:".count))
             let albums = env.library.albums()
@@ -362,6 +366,9 @@ struct LinkTargetScreen: View {
         case .playlist: SpotifyPlaylistScreen(playlistId: target.id, name: target.title ?? "")
         case .artist: SpotifyArtistScreen(artistId: target.id, name: target.title ?? "", onClose: onClose)
         case .track: LinkedTrackScreen(target: target)
+        case .collab:
+            let parts = target.id.split(separator: "/", maxSplits: 1).map(String.init)
+            if parts.count == 2 { CollabPlaylistScreen(owner: parts[0], playlistId: parts[1]) }
         }
     }
 }

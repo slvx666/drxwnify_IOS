@@ -77,6 +77,7 @@ final class AppEnvironment: ObservableObject {
         UserDefaults.standard.set(prefs.settings.get(PK.appThemePreset) ?? AppTheme.standard.rawValue, forKey: "appThemePreset")
         AppTheme.current.applyAppearance()
         friends = FriendsHub(prefs: prefs, database: database)
+        CollabPlaylistManager.shared.configure(friends)
         chats = ChatHub(friends: friends, prefs: prefs)
         downloads = DownloadManager(engine: audio, database: database, settings: prefs.settings)
         LocalLikes.configure(api: spotify, database: database, audio: audio)
@@ -144,7 +145,10 @@ final class AppEnvironment: ObservableObject {
         Publishers.CombineLatest(p.$currentIndex, p.$queue)
             .map { i, q in i.flatMap { q.indices.contains($0) ? q[$0].catalogId : nil } }
             .removeDuplicates()
-            .sink { NowPlayingID.shared.catalogId = $0 }
+            .sink { id in
+                NowPlayingID.shared.catalogId = id
+                if let track = p.current { CollabPlaylistManager.shared.notePlaying(title: track.title, artist: track.artistNames) }
+            }
             .store(in: &bag)
         Publishers.CombineLatest(p.$currentIndex, p.$isPlaying)
             .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }

@@ -52,6 +52,7 @@ SCREENS = {
     'localfiles': (None, 'localfiles'),
     'localalbum': (None, 'localalbum:first'),
     'discography': ('artist_discography/debug', 'discography:debug'),
+    'collab': (None, 'collab:debug:debug'),
     'import': ('import_playlist', 'import'),
     'soundcloudimport': ('soundcloud_import', 'soundcloudimport'),
     'alarm': ('settings/player', 'alarm'),
