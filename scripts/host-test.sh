@@ -24,6 +24,7 @@ SOURCES=(
   Drxwnify/Home/HomeFeedRules.swift
   Drxwnify/Playback/SponsorBlockManager.swift
   Drxwnify/Spotify/SpotifyModels.swift
+  Drxwnify/Spotify/AlbumCache.swift
   Drxwnify/Spotify/SpotifyTrackSorting.swift
   Drxwnify/Spotify/SpotifyAuth.swift
   Drxwnify/Catalog/YtmCatalog.swift

@@ -83,6 +83,13 @@ struct SpotifyAlbum: Codable, Hashable, Identifiable {
     var simple: SpotifySimpleAlbum {
         SpotifySimpleAlbum(id: id, name: name, images: images, releaseDate: releaseDate, albumType: albumType, artists: artists, uri: uri)
     }
+
+    var deduplicated: SpotifyAlbum {
+        var result = self
+        var seen = Set<String>()
+        result.tracks = tracks.filter { seen.insert($0.id).inserted }
+        return result
+    }
 }
 
 struct SpotifyArtist: Codable, Hashable, Identifiable {

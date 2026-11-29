@@ -38,6 +38,7 @@ testHomeFeedRules()
 testSourceSearchRules()
 testYouTubeCatalog()
 testSpotifyTrackSorting()
+testSpotifyAlbums()
 await testProvidersLive()
 testNostr(vectors: ProcessInfo.processInfo.environment["NOSTR_VECTORS"] ?? "")
 

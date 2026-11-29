@@ -217,7 +217,7 @@ struct SpotifyAlbumScreen: View {
 
     var body: some View {
         SelectableTrackList {
-            if let album = loader.value {
+            if let album = loader.value?.deduplicated {
                 let tracks = album.tracks.map { Track($0, album: album.simple) }
                 VStack(spacing: 6) {
                     ArtworkView(url: album.images.best(minWidth: 300), size: min(230, UIMetrics.width * 0.62), cornerRadius: 10)
@@ -225,7 +225,7 @@ struct SpotifyAlbumScreen: View {
                         .padding(.bottom, 6)
                     Text(album.name).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
                     AlbumArtistsLine(artists: album.artists)
-                    Text([album.typeTitle, album.fullDate, album.totalTracks > 0 ? LPlural("n_song", album.totalTracks) : nil]
+                    Text([album.typeTitle, album.fullDate, !tracks.isEmpty ? LPlural("n_song", tracks.count) : nil]
                             .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -236,7 +236,8 @@ struct SpotifyAlbumScreen: View {
                 GenreChips(artist: album.artists.first?.name ?? "", album: album.name, centered: true)
                     .listRowSeparatorHiddenCompat()
                 AlbumButtonsRow(tracks: tracks, albumId: album.id,
-                                play: { env.player.play(tracks, title: album.name, shuffled: false, origin: .album) })
+                                play: { env.player.play(tracks, title: album.name, shuffled: false, origin: .album) },
+                                pin: { AlbumCache.shared.pin(album, as: albumId) })
                     .listRowSeparatorHiddenCompat()
                 ForEach(Array(album.tracks.enumerated()), id: \.offset) { index, track in
                     SpotifyTrackRow(track: track, context: album.tracks, index: index,
@@ -256,7 +257,7 @@ struct SpotifyAlbumScreen: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarItems(trailing: HStack(spacing: 16) {
-            if let a = loader.value {
+            if let a = loader.value?.deduplicated {
                 CollectionMenuButton(tracks: a.tracks.map { Track($0, album: a.simple) }, title: a.name,
                                      artist: a.artists.first.flatMap { ar in ar.id.map { AppLinks.Target(kind: .artist, id: $0, title: ar.name, by: nil) } },
                                      origin: .album, refresh: { AlbumCache.shared.forget(albumId); load(force: true) })
@@ -612,6 +613,7 @@ struct AlbumButtonsRow: View {
     let tracks: [Track]
     let albumId: String
     let play: () -> Void
+    let pin: () -> Void
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var downloads: DownloadManager
     @State private var saved: Bool?
@@ -681,7 +683,13 @@ struct AlbumButtonsRow: View {
         .disabled(tracks.isEmpty)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-        .onAppear(perform: readSaved)
+        .onAppear {
+            readSaved()
+            if done > 0 { pin() }
+        }
+        .onChange(of: done) { count in
+            if count > 0 { pin() }
+        }
         .sheet(isPresented: Binding(get: { shareFiles != nil }, set: { if !$0 { shareFiles = nil } })) {
             ShareSheet(items: shareFiles ?? [])
         }
@@ -694,7 +702,10 @@ struct AlbumButtonsRow: View {
     private func downloadTapped() {
         if active > 0 { tracks.forEach { downloads.cancel($0.id) } }
         else if done == tracks.count { downloads.remove(tracks.map { $0.id }) }
-        else { downloads.download(tracks) }
+        else {
+            pin()
+            downloads.download(tracks)
+        }
     }
 
     private func readSaved() {
