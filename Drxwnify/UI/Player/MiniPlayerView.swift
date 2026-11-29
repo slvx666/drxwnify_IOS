@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Мини-плеер над навигацией (UI-051): тап разворачивает полный плеер, свайп в стороны листает треки.
-/// На iOS 26+ (`.accessory`) сохранены ВСЕ кнопки Android/классического мини-плеера (подписка, загрузка, лайк).
+/// На iOS 26+ компактный accessory оставляет основные действия, а развёрнутый показывает также подписку и скачивание.
 struct MiniPlayerView: View {
     enum Style { case classic, accessory }
 
@@ -10,6 +10,7 @@ struct MiniPlayerView: View {
 
     let style: Style
     @Binding var showPlayer: Bool
+    var accessoryExpanded = false
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var likes: LikeManager
     @EnvironmentObject private var downloads: DownloadManager
@@ -109,8 +110,10 @@ struct MiniPlayerView: View {
             })
 
             HStack(spacing: style == .accessory ? 4 : 6) {
-                FollowArtistButton(artistId: player.current?.artists.first?.id, size: actionSize, bordered: style == .classic)
-                downloadButton
+                if style == .classic || accessoryExpanded {
+                    FollowArtistButton(artistId: player.current?.artists.first?.id, size: actionSize, bordered: style == .classic)
+                    downloadButton
+                }
                 Button(action: toggleLike) {
                     miniActionLabel(isLiked ? "heart.fill" : "heart", tint: isLiked ? .red : .primary)
                 }

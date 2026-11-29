@@ -8,6 +8,7 @@ import SwiftUI
 struct NewReleasesScreen: View {
     private var env: AppEnvironment { AppEnvironment.shared }
     @StateObject private var model = NewReleasesModel()
+    @Namespace private var zoomNamespace
     @State private var tab: NewReleasesModel.Tab = .forYou
 
     private var albums: [SpotifyAlbum] {
@@ -39,12 +40,16 @@ struct NewReleasesScreen: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 16) {
                         ForEach(albums) { album in
-                            NavigationLink(destination: SpotifyAlbumScreen(albumId: album.id, name: album.name)) {
+                            NavigationLink {
+                                SpotifyAlbumScreen(albumId: album.id, name: album.name)
+                                    .adaptiveZoomDestination(sourceID: album.id, in: zoomNamespace)
+                            } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     ArtworkView(url: album.images.best(minWidth: 300), size: cardWidth, cornerRadius: 8)
                                     Text(album.name).font(.footnote.weight(.semibold)).lineLimit(1)
                                     Text(subtitle(album)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
                                 }
+                                .adaptiveZoomSource(album.id, in: zoomNamespace)
                             }
                             .buttonStyle(PlainButtonStyle())
                         }

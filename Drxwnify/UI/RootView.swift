@@ -16,6 +16,9 @@ struct RootView: View {
         }
     }()
     @State private var showPlayer = false
+    #if compiler(>=6.2)
+    @Environment(\.tabViewBottomAccessoryPlacement) private var accessoryPlacement
+    #endif
     @EnvironmentObject private var env: AppEnvironment
     /// Плеер без подписки: корень не должен перерисовываться (а с ним всё приложение) на каждое изменение плеера.
     private var player: PlayerController { env.player }
@@ -84,7 +87,7 @@ struct RootView: View {
                 .preferredColorScheme(.dark)
                     .modifier(ThemedRoot(theme: AppTheme.current))
             })
-            // Отладочное меню трека, «в плейлист», выбор треков — с корня, пока поверх не открыт другой лист.
+            // Отладочное меню трека и «в плейлист» — с корня, пока поверх не открыт другой лист.
             .modifier(GlobalSheets(level: 0))
             .background(EmptyView().sheet(item: Binding(get: { suggestions.replies.first }, set: { _ in })) { reply in
                 SuggestionReplySheet(reply: reply).preferredColorScheme(.dark)
@@ -104,17 +107,25 @@ struct RootView: View {
     }
 
     @ViewBuilder private var content: some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             tabs
                 .adaptiveTabBarMinimize()
                 .tabViewBottomAccessory {
-                    MiniPlayerView(style: .accessory, showPlayer: $showPlayer)
+                    MiniPlayerView(style: .accessory, showPlayer: $showPlayer,
+                                   accessoryExpanded: accessoryPlacement == .expanded)
                 }
         } else {
-            tabs
-                .safeAreaInset(edge: .bottom) {
-                    ClassicMiniPlayer(showPlayer: $showPlayer)
-                }
+            classicContent
+        }
+        #else
+        classicContent
+        #endif
+    }
+
+    private var classicContent: some View {
+        tabs.safeAreaInset(edge: .bottom) {
+            ClassicMiniPlayer(showPlayer: $showPlayer)
         }
     }
 
@@ -195,7 +206,29 @@ struct RootView: View {
         }
     }
 
-    private var tabs: some View {
+    @ViewBuilder private var tabs: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            TabView(selection: $tab) {
+                Tab(L("home"), systemImage: "house.fill", value: AppTab.home) {
+                    tabPage(HomeScreen().barsOnSwipe())
+                }
+                Tab(L("search"), systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
+                    tabPage(SearchScreen())
+                }
+                Tab(L("filter_library"), systemImage: "music.note.list", value: AppTab.library) {
+                    tabPage(LibraryScreen().barsOnSwipe())
+                }
+            }
+        } else {
+            classicTabs
+        }
+        #else
+        classicTabs
+        #endif
+    }
+
+    private var classicTabs: some View {
         TabView(selection: $tab) {
             tabPage(HomeScreen().barsOnSwipe())
                 .tabItem { Label(L("home"), systemImage: "house.fill") }

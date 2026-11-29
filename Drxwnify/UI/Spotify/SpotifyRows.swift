@@ -129,6 +129,7 @@ struct SpotifyHeader: View {
 
 /// Горизонтальный ряд альбомов или артистов.
 struct SpotifyShelf<Item: Identifiable, Destination: View>: View {
+    @Namespace private var zoomNamespace
     let items: [Item]
     let imageUrl: (Item) -> String?
     let title: (Item) -> String
@@ -140,7 +141,9 @@ struct SpotifyShelf<Item: Identifiable, Destination: View>: View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(items) { item in
-                    NavigationLink(destination: destination(item)) {
+                    NavigationLink {
+                        destination(item).adaptiveZoomDestination(sourceID: item.id, in: zoomNamespace)
+                    } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             ArtworkView(url: imageUrl(item), size: 124, cornerRadius: 8, circle: circle,
                                         placeholderSymbol: circle ? "person.fill" : "music.note")
@@ -152,6 +155,7 @@ struct SpotifyShelf<Item: Identifiable, Destination: View>: View {
                                     .frame(width: 124, alignment: .leading)
                             }
                         }
+                        .adaptiveZoomSource(item.id, in: zoomNamespace)
                     }
                     .buttonStyle(PlainButtonStyle())
                 }

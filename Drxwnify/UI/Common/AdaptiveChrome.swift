@@ -244,6 +244,30 @@ extension View {
         modifier(AdaptiveTabBarMinimize())
     }
 
+    @ViewBuilder func adaptiveZoomSource<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: id, in: namespace)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder func adaptiveZoomDestination<ID: Hashable>(sourceID: ID, in namespace: Namespace.ID) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 18.0, *) {
+            navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     func themedSheet() -> some View {
         modifier(ThemedSheetModifier())
     }

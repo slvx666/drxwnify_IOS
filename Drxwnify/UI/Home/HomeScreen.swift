@@ -323,6 +323,7 @@ struct TrackCardsRow: View {
 
 /// Ряд альбомов: обложка, название, тип и артист; у новинок — плашка «сегодня / вчера / N дн. назад».
 struct AlbumCardsRow: View {
+    @Namespace private var zoomNamespace
     let albums: [SpotifyAlbum]
     var showAge = true
 
@@ -335,7 +336,10 @@ struct AlbumCardsRow: View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(shown) { album in
-                    NavigationLink(destination: SpotifyAlbumScreen(albumId: album.id, name: album.name)) {
+                    NavigationLink {
+                        SpotifyAlbumScreen(albumId: album.id, name: album.name)
+                            .adaptiveZoomDestination(sourceID: album.id, in: zoomNamespace)
+                    } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             ArtworkView(url: album.images.best(minWidth: 300), size: cardWidth, cornerRadius: 8)
                                 .overlay(ageBadge(album), alignment: .topLeading)
@@ -343,6 +347,7 @@ struct AlbumCardsRow: View {
                             Text(subtitle(album)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
                         }
                         .frame(width: cardWidth, alignment: .leading)
+                        .adaptiveZoomSource(album.id, in: zoomNamespace)
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
