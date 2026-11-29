@@ -195,7 +195,8 @@ final class PlayerController: NSObject, ObservableObject {
     func addToQueue(_ tracks: [Track]) {
         guard !tracks.isEmpty else { return }
         guard currentIndex != nil else { return play(tracks) }
-        insert(tracks, at: queue.count, afterCurrentInShuffle: false)
+        let end = queue.indices.dropFirst((currentIndex ?? -1) + 1).first(where: { RecommendedTracks.shared.isRecommended(queue[$0].id) }) ?? queue.count
+        insert(tracks, at: end, afterCurrentInShuffle: false)
     }
 
     private func insert(_ incoming: [Track], at index: Int, afterCurrentInShuffle: Bool) {
@@ -293,7 +294,7 @@ final class PlayerController: NSObject, ObservableObject {
         guard let radio = radio, !extending, let c = currentIndex, settings.get(PK.autoLoadMore) ?? true else { return }
         if repeatMode == .all && (settings.get(PK.disableLoadMoreWhenRepeatAll) ?? false) { return }
         let position = shuffle ? (shuffleOrder.firstIndex(of: c) ?? 0) : c
-        guard queue.count - position - 1 <= 2, radioRounds < 200 else { return }
+        guard queue.count - position - 1 <= 2 else { return }
         extending = true
         radioRounds += 1
         let queued = queue

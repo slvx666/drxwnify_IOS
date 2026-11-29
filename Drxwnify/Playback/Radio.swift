@@ -219,10 +219,18 @@ final class ListRadio: RadioSource {
     }
 
     func more(after queued: [Track]) async -> [Track] {
-        let pool: [Track] = round % 2 == 0 ? (original.isEmpty ? queued : original) : Array(queued.suffix(10))
-        round += 1
-        guard let seed = pool.filter({ $0.catalogId != nil }).randomElement() else { return [] }
-        return await SimilarArtistsRadio.build(seed: seed, api: api)
+        let ids = Set(queued.map { $0.id })
+        let keys = Set(queued.map { RecentlyPlayed.keyOf($0) })
+        for attempt in 0..<4 {
+            let pool: [Track] = (round + attempt) % 2 == 0 ? (original.isEmpty ? queued : original) : Array(queued.suffix(10))
+            guard let seed = pool.filter({ $0.catalogId != nil }).randomElement() else { return [] }
+            let fresh = await SimilarArtistsRadio.build(seed: seed, api: api).filter {
+                !ids.contains($0.id) && !keys.contains(RecentlyPlayed.keyOf($0))
+            }
+            round += 1
+            if !fresh.isEmpty { return fresh }
+        }
+        return []
     }
 }
 

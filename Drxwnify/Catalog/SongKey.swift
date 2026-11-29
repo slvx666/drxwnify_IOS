@@ -21,7 +21,7 @@ enum SongKey {
         Set(names.map(title).filter { !$0.isEmpty })
     }
 
-    static func sameSong(_ artists: Set<String>, durationSec: Int, _ other: Version) -> Bool {
+    static func sameSong(_ artists: Set<String>, _ durationSec: Int, _ other: Version) -> Bool {
         guard !artists.isEmpty, !other.artists.isEmpty, !artists.isDisjoint(with: other.artists) else { return false }
         if durationSec <= 0 || other.durationSec <= 0 { return true }
         return abs(durationSec - other.durationSec) <= lengthSlackSec
