@@ -119,11 +119,7 @@ struct RootView: View {
         #endif
     }
 
-    private var classicContent: some View {
-        tabs.safeAreaInset(edge: .bottom) {
-            ClassicMiniPlayer(showPlayer: $showPlayer)
-        }
-    }
+    private var classicContent: some View { tabs }
 
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
     /// `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
@@ -251,10 +247,13 @@ struct RootView: View {
     private func tabPage<Content: View>(_ content: Content) -> some View {
         // Фон экрана — цвет темы: иначе под строкой поиска, фишками и т. п. просвечивает системный чёрный.
         AdaptiveNavigation { content.background(AppTheme.rowBackground.ignoresSafeArea()) }
+            .safeAreaInset(edge: .bottom) {
+                if !AdaptiveOS.isLiquidGlass { ClassicMiniPlayer(showPlayer: $showPlayer) }
+            }
     }
 }
 
-/// Отступ под мини-плеер задаётся один раз у системного `TabView` через `safeAreaInset`.
+/// Отступ под мини-плеер задаётся один раз у навигации каждой вкладки через `safeAreaInset`.
 struct MiniPlayerInset: ViewModifier {
     func body(content: Content) -> some View { content }
 }
