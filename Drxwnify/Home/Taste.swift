@@ -25,6 +25,8 @@ struct TasteData {
     var plays: [Play] = []
     /// Всего прослушиваний в истории.
     var playCount = 0
+    /// Нормализованные названия всех прослушанных и лайкнутых треков, без ограничения истории.
+    var heardTitles: Set<String> = []
     /// Свои лайки, новые первыми.
     var liked: [Named] = []
     /// Подписки на артистов в приложении: имя и каталожный id.
@@ -35,6 +37,10 @@ struct TasteData {
     static func load(database: AppDatabase, spotify: SpotifyAPI) async -> TasteData {
         var data = local(database)
         data.account = await AccountLikes.shared.get(spotify)
+        for track in data.account.tracks where track.artists.first != nil {
+            let key = HomeFeedRules.titleKey(track.name)
+            if !key.isEmpty { data.heardTitles.insert(key) }
+        }
         return data
     }
 
@@ -61,6 +67,11 @@ struct TasteData {
                             durationMs: (r["duration"] as Int64? ?? 0) * 1000)
             }
             data.playCount = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM event") ?? 0
+            let allTitles = try String.fetchAll(db, sql: "SELECT s.title FROM event e JOIN song s ON s.id = e.songId")
+            for title in allTitles {
+                let key = HomeFeedRules.titleKey(title)
+                if !key.isEmpty { data.heardTitles.insert(key) }
+            }
             let liked = try Row.fetchAll(db, sql: """
                 SELECT s.title, a.name AS artistName, a.id AS artistId, a.spotifyId FROM song s
                 LEFT JOIN song_artist_map m ON m.songId = s.id AND m.position = 0
@@ -71,7 +82,10 @@ struct TasteData {
                 guard let artist: String = r["artistName"], !artist.isEmpty else { return nil }
                 let spotifyId: String? = r["spotifyId"]
                 let rawId: String? = r["artistId"]
-                return Named(title: r["title"] ?? "", artist: artist,
+                let title: String = r["title"] ?? ""
+                let key = HomeFeedRules.titleKey(title)
+                if !key.isEmpty { data.heardTitles.insert(key) }
+                return Named(title: title, artist: artist,
                              artistId: RadioKeys.catalogArtistId(spotifyId) ?? RadioKeys.catalogArtistId(rawId))
             }
             let followed = try Row.fetchAll(db, sql: "SELECT name, id, spotifyId FROM artist WHERE bookmarkedAt IS NOT NULL ORDER BY bookmarkedAt DESC")

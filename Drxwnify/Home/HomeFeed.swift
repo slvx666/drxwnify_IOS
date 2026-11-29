@@ -33,7 +33,7 @@ final class HomeFeed: ObservableObject {
 
     private static let ttl: Double = 6 * 3600
     private static let forgottenAfterDays: Double = 60
-    static let format = 4
+    static let format = 6
     private static let minLove = 1.0
 
     @Published private(set) var feed: HomeFeedData?
@@ -74,6 +74,7 @@ final class HomeFeed: ObservableObject {
         var likedAt: [String: Int64] = [:]
         var likesByArtist: [String: Int] = [:]
         var playsByArtist: [String: Double] = [:]
+        var heardTitles: Set<String> = []
     }
 
     @MainActor
@@ -114,6 +115,7 @@ final class HomeFeed: ObservableObject {
 
     static func taste(_ data: TasteData) -> Taste {
         let t = Taste()
+        t.heardTitles = data.heardTitles
         var love: [String: Double] = [:]
         var names: [String: String] = [:]
         var ids: [String: String] = [:]
@@ -214,10 +216,10 @@ final class HomeFeed: ObservableObject {
 
     // MARK: - Ряды
 
-    /// «Рядом с»: два любимых, новые каждый день, и треки близких к ним артистов.
+    /// «Рядом с»: три любимых, новые каждый день, и треки близких к ним артистов.
     static func similar(_ favorites: [Favorite], _ taste: Taste, _ hideExplicit: Bool, _ rotation: UInt64, _ api: SpotifyAPI) async -> [SimilarRow] {
         var rng = SeededRandom(rotation)
-        let seeds = pick(favorites, 2, pool: 12, &rng)
+        let seeds = pick(favorites, 3, pool: 14, &rng)
         let rows: [SimilarRow?] = await withTaskGroup(of: (Int, SimilarRow?).self) { group in
             for (index, seed) in seeds.enumerated() {
                 group.addTask {
@@ -370,6 +372,7 @@ final class HomeFeed: ObservableObject {
     }
 
     /// Альбомы и EP любимых артистов, что не слушались или брошены после пары треков; не больше двух у артиста.
+    /// Проверка идёт по собственным трекам альбома и всей истории: сохранённое у прослушивания имя альбома ненадёжно.
     static func unheardAlbums(_ favorites: [Favorite], _ taste: Taste, _ rotation: UInt64, _ api: SpotifyAPI) async -> [SpotifyAlbum] {
         var rng = SeededRandom(rotation &* 11 &+ 5)
         let seeds = pick(favorites, 10, pool: 20, &rng)
@@ -383,13 +386,18 @@ final class HomeFeed: ObservableObject {
                         let full = type == "album" || type == "ep" || album.totalTracks >= 4
                         return full && (taste.albumTracks[RadioKeys.albumKey(f.name, album.name)]?.count ?? 0) < 3
                     }
-                    let picked = r.shuffle(candidates).prefix(2).map { a -> SpotifyAlbum in
-                        var a = a
-                        if a.artists.isEmpty { a.artists = [SpotifySimpleArtist(id: id, name: f.name)] }
-                        a.tracks = []
-                        return a
+                    var picked: [SpotifyAlbum] = []
+                    for release in r.shuffle(candidates).prefix(5) {
+                        guard let album = try? await api.album(release.id) else { continue }
+                        let titles = album.tracks.map { $0.name }
+                        guard HomeFeedRules.isUnheard(trackTitles: titles, heardTitles: taste.heardTitles) else { continue }
+                        var item = release
+                        if item.artists.isEmpty { item.artists = [SpotifySimpleArtist(id: id, name: f.name)] }
+                        item.tracks = []
+                        picked.append(item)
+                        if picked.count == 2 { break }
                     }
-                    return (i, Array(picked))
+                    return (i, picked)
                 }
             }
             var out = [[SpotifyAlbum]](repeating: [], count: seeds.count)

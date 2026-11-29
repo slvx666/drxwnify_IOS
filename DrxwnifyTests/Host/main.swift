@@ -34,6 +34,7 @@ testSpotifyAuth()
 testResolver()
 testPlaybackMetadata()
 testConcertAlerts()
+testHomeFeedRules()
 await testProvidersLive()
 testNostr(vectors: ProcessInfo.processInfo.environment["NOSTR_VECTORS"] ?? "")
 
