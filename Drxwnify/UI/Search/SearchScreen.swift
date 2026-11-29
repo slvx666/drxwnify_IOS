@@ -4,12 +4,13 @@ import GRDB
 /// Поиск по каталогу Spotify (UI этапа 5): строка поиска, история, фильтры-чипы, результаты по разделам.
 struct SearchScreen: View {
     enum Filter: String, CaseIterable {
-        case all, songs, artists, albums, playlists
+        case all, songs, videos, artists, albums, playlists
 
         var title: String {
             switch self {
             case .all: return L("filter_all")
             case .songs: return L("songs")
+            case .videos: return L("filter_videos")
             case .artists: return L("artists")
             case .albums: return L("albums")
             case .playlists: return L("playlists")
@@ -67,10 +68,12 @@ struct SearchScreen: View {
         .modifier(SearchHistorySuggestions(history: model.history))
         .onAppear {
             model.attach(env)
-            if model.source == .sources && !visibleFilters.contains(filter) { filter = .songs }
+            if !visibleFilters.contains(filter) { filter = model.source == .sources ? .songs : .all }
+            model.youtubeFilter = filter
         }
         .onChange(of: model.source) { source in
-            if source == .sources && !visibleFilters.contains(filter) { filter = .songs }
+            if !visibleFilters.contains(filter) { filter = source == .sources ? .songs : .all }
+            model.youtubeFilter = filter
         }
         .onChange(of: model.onlySource) { _ in
             if model.source == .sources && !visibleFilters.contains(filter) { filter = .songs }
@@ -129,7 +132,9 @@ struct SearchScreen: View {
     }
 
     private var visibleFilters: [Filter] {
-        guard model.source == .sources else { return Filter.allCases }
+        guard model.source == .sources else {
+            return Filter.allCases.filter { $0 != .videos || model.source == .youtube }
+        }
         var filters: [Filter] = [.songs, .artists]
         if model.onlySource == .VK || (model.onlySource == nil && env.audio.provider(.VK)?.isReady() == true) { filters.append(.albums) }
         return filters
@@ -141,7 +146,11 @@ struct SearchScreen: View {
             guard let f = Filter(rawValue: id) else { return }
             // Клавиатура закрывает результаты — убрать её, раз человек выбирает раздел.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            if f != filter { filter = f }
+            if f != filter {
+                filter = f
+                model.youtubeFilter = f
+                if model.source == .youtube { model.search(force: true) }
+            }
         }
         .frame(height: 34)
         .padding(.bottom, 6)
@@ -272,8 +281,8 @@ struct SearchScreen: View {
                     }
                     .themedRow()
                 }
-                if (filter == .all || filter == .songs) && !r.tracks.isEmpty {
-                    sectionTitle(L("songs"))
+                if (filter == .all || filter == .songs || filter == .videos) && !r.tracks.isEmpty {
+                    sectionTitle(filter == .videos ? L("filter_videos") : L("songs"))
                     let list = short ? Array(r.tracks.prefix(5)) : r.tracks
                     ForEach(Array(list.enumerated()), id: \.offset) { i, t in
                         SpotifyTrackRow(track: t, context: list, index: i, queueTitle: model.submitted)
@@ -545,7 +554,8 @@ final class SearchModel: ObservableObject {
     @Published private(set) var selectedArtist: String?
     @Published private(set) var artistTracks: [ProviderMatch] = []
     @Published private(set) var artistLoading = false
-    private lazy var youtube = YouTubeProvider()
+    var youtubeFilter: SearchScreen.Filter = .all
+    private lazy var youtube = YtmCatalog()
 
     var sourceArtists: [SourceArtist] {
         let grouped = Dictionary(grouping: sourceMatches.filter { !$0.artist.trimmingCharacters(in: .whitespaces).isEmpty }) {
@@ -659,7 +669,7 @@ final class SearchModel: ObservableObject {
             self.error = nil
         }
         do {
-            let picked = await MainActor.run { (self.source, self.onlySource) }
+            let picked = await MainActor.run { (self.source, self.onlySource, self.youtubeFilter) }
             let src = picked.0
             if src == .sources {
                 let vk: VkProvider? = (picked.1 == nil || picked.1 == .VK) ? env.audio.provider(.VK) as? VkProvider : nil
@@ -704,7 +714,7 @@ final class SearchModel: ObservableObject {
             case .library, .spotify, .sources: r = try await env.spotify.searchIn(.SPOTIFY, q, limit: 20)
             case .yandex: r = try await env.spotify.searchIn(.YANDEX, q, limit: 20)
             case .vk: r = try await env.spotify.searchIn(.VK, q, limit: 20)
-            case .youtube: r = try await youtubeSearch(q)
+            case .youtube: r = try await youtubeSearch(q, filter: picked.2)
             }
             if Task.isCancelled { return }
             await MainActor.run {
@@ -762,16 +772,17 @@ final class SearchModel: ObservableObject {
         artistTracks = []
     }
 
-    /// YouTube Music: только треки (как Android-фильтр «Песни»); звук потом ищется обычным путём по названию.
-    private func youtubeSearch(_ q: String) async throws -> SpotifySearchResult {
-        var r = SpotifySearchResult()
-        r.tracks = try await youtube.searchSongs(q).map { s in
-            SpotifyTrack(id: YouTubeProvider.catalogPrefix + s.videoId, name: s.title, artists: s.artists.map { SpotifySimpleArtist(name: $0) },
-                         album: s.thumbnail.map { SpotifySimpleAlbum(images: [SpotifyImage(url: $0)]) },
-                         durationMs: (s.durationSec ?? 0) * 1000)
+    private func youtubeSearch(_ q: String, filter: SearchScreen.Filter) async throws -> SpotifySearchResult {
+        let catalogFilter: YtmCatalog.SearchFilter?
+        switch filter {
+        case .all: catalogFilter = nil
+        case .songs: catalogFilter = .songs
+        case .videos: catalogFilter = .videos
+        case .artists: catalogFilter = .artists
+        case .albums: catalogFilter = .albums
+        case .playlists: catalogFilter = .playlists
         }
-        r.tracksTotal = r.tracks.count
-        return r
+        return try await youtube.search(q, filter: catalogFilter)
     }
 
     // MARK: - История (таблица `search_history`)

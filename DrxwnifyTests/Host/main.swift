@@ -36,6 +36,7 @@ testPlaybackMetadata()
 testConcertAlerts()
 testHomeFeedRules()
 testSourceSearchRules()
+testYouTubeCatalog()
 await testProvidersLive()
 testNostr(vectors: ProcessInfo.processInfo.environment["NOSTR_VECTORS"] ?? "")
 

@@ -18,6 +18,7 @@ final class SpotifyAPI {
     var yandex: YandexAPI?
     /// ВК как каталог (Android 2.3.0): `src:VK:`/`vk_`/`vkar_`-id идут туда.
     var vkCatalog: VkCatalog?
+    private let ytmCatalog = YtmCatalog()
     var settings: TypedStore?
 
     /// Основной аккаунт кормит медиатеку, «Любимые» и поиск (`MainAccount`).
@@ -421,6 +422,7 @@ final class SpotifyAPI {
     // MARK: Плейлист (fetchPlaylist)
 
     func playlist(_ playlistId: String) async throws -> SpotifyPlaylist {
+        if YtmCatalog.isYtm(playlistId) { return try await ytmCatalog.playlist(playlistId) }
         if playlistId == YandexIds.likedSongsId || playlistId == "liked_songs" { return SpotifyPlaylist(id: playlistId, name: L("liked_songs")) }
         if YandexIds.isYandex(playlistId), let y = yandex { return try await y.playlist(playlistId) }
         if VkIds.isVk(playlistId), let v = vkCatalog { return try await v.playlist(playlistId) }
@@ -445,6 +447,7 @@ final class SpotifyAPI {
     }
 
     func playlistTracks(_ playlistId: String, limit: Int = 100, offset: Int = 0) async throws -> SpotifyPaging<SpotifyPlaylistTrack> {
+        if YtmCatalog.isYtm(playlistId) { return try await ytmCatalog.playlistTracks(playlistId, limit: limit, offset: offset) }
         if playlistId == YandexIds.likedSongsId, let y = yandex { return try await y.likedSongs(limit: limit, offset: offset) }
         if playlistId == "liked_songs" { return try await spotifyLikedSongs(limit: limit, offset: offset) }
         if YandexIds.isYandex(playlistId), let y = yandex { return try await y.playlistTracks(playlistId, limit: limit, offset: offset) }
@@ -503,6 +506,7 @@ final class SpotifyAPI {
     }
 
     private func fetchAlbum(_ albumId: String) async throws -> SpotifyAlbum {
+        if YtmCatalog.isYtm(albumId) { return try await ytmCatalog.album(albumId) }
         if YandexIds.isYandex(albumId), let y = yandex { return try await y.album(albumId) }
         if VkIds.isVk(albumId), let v = vkCatalog { return try await v.album(albumId) }
         let vars: JSONObject = ["uri": "spotify:album:\(albumId)", "locale": "", "offset": 0, "limit": 50]
@@ -564,6 +568,7 @@ final class SpotifyAPI {
     }
 
     func artist(_ artistId: String) async throws -> SpotifyArtist {
+        if YtmCatalog.isYtm(artistId) { return try await ytmCatalog.artist(artistId).artist }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.artist(artistId) }
         if VkIds.isVk(artistId), let v = vkCatalog { return try await v.artist(artistId) }
         let data = try await artistUnion(artistId)
@@ -576,6 +581,7 @@ final class SpotifyAPI {
     }
 
     func artistDiscography(_ artistId: String) async throws -> SpotifyArtistDiscography {
+        if YtmCatalog.isYtm(artistId) { return try await ytmCatalog.artist(artistId).discography }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.artistDiscography(artistId) }
         if VkIds.isVk(artistId), let v = vkCatalog { return try await v.artistDiscography(artistId) }
         let disco = try await artistUnion(artistId).obj("discography")
@@ -598,7 +604,7 @@ final class SpotifyAPI {
 
     /// Релизы других артистов с участием этого (Spotify «Appears On», `relatedContent.appearsOn`), с их артистами.
     func artistAppearsOn(_ artistId: String) async throws -> [SpotifyAlbum] {
-        if YandexIds.isYandex(artistId) || VkIds.isVk(artistId) { return [] }
+        if YtmCatalog.isYtm(artistId) || YandexIds.isYandex(artistId) || VkIds.isVk(artistId) { return [] }
         var seen = Set<String>()
         return (try await artistUnion(artistId).obj("relatedContent")?.obj("appearsOn")?.objects("items") ?? []).compactMap { item -> SpotifyAlbum? in
             let release = item.obj("releases")?.objects("items").first ?? item
@@ -609,6 +615,7 @@ final class SpotifyAPI {
     }
 
     func artistTopTracks(_ artistId: String) async throws -> [SpotifyTrack] {
+        if YtmCatalog.isYtm(artistId) { return try await ytmCatalog.artist(artistId).topTracks }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.artistTopTracks(artistId) }
         if VkIds.isVk(artistId), let v = vkCatalog { return try await v.artistTopTracks(artistId) }
         let items = try await artistUnion(artistId).obj("discography")?.obj("topTracks")?.objects("items") ?? []
@@ -616,6 +623,7 @@ final class SpotifyAPI {
     }
 
     func artistRelatedArtists(_ artistId: String) async throws -> [SpotifyArtist] {
+        if YtmCatalog.isYtm(artistId) { return try await ytmCatalog.artist(artistId).related }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.similarArtists(artistId) }
         if VkIds.isVk(artistId) { return [] }
         let items = try await artistUnion(artistId).obj("relatedContent")?.obj("relatedArtists")?.objects("items") ?? []
@@ -752,6 +760,7 @@ final class SpotifyAPI {
     }
 
     func setFollowingArtist(_ artistId: String, follow: Bool) async throws {
+        if YtmCatalog.isYtm(artistId) { return }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.setLiked("artist", id: artistId, liked: follow) }
         if VkIds.isVk(artistId) { return }
         try await restWrite(follow ? "PUT" : "DELETE", "me/following?type=artist&ids=\(artistId)")
@@ -759,6 +768,7 @@ final class SpotifyAPI {
     }
 
     func isFollowingArtist(_ artistId: String) async throws -> Bool {
+        if YtmCatalog.isYtm(artistId) { return false }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.isArtistLiked(artistId) }
         if VkIds.isVk(artistId) { return false }
         if await inLibrary(artistId) { return true }
@@ -767,6 +777,7 @@ final class SpotifyAPI {
     }
 
     func setAlbumSaved(_ albumId: String, saved: Bool) async throws {
+        if YtmCatalog.isYtm(albumId) { return }
         if YandexIds.isYandex(albumId), let y = yandex { return try await y.setLiked("album", id: albumId, liked: saved) }
         if VkIds.isVk(albumId), let v = vkCatalog { return try await v.setAlbumSaved(albumId, saved: saved) }
         try await restWrite(saved ? "PUT" : "DELETE", "me/albums?ids=\(albumId)")
@@ -774,6 +785,7 @@ final class SpotifyAPI {
     }
 
     func isAlbumSaved(_ albumId: String) async throws -> Bool {
+        if YtmCatalog.isYtm(albumId) { return false }
         if YandexIds.isYandex(albumId), let y = yandex { return try await y.isAlbumLiked(albumId) }
         if VkIds.isVk(albumId), let v = vkCatalog { return try await v.isAlbumSaved(albumId) }
         if await inLibrary(albumId) { return true }

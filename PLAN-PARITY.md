@@ -217,7 +217,7 @@
 | `new_release` | `NewReleasesScreen` | ✅ 0.12.10 |
 | `mood_and_genres`, `GenreScreen` | `GenreScreen` | ◐ сверить |
 | `explore`, `browse/{id}`, `youtube_browse`, `online_playlist`, `artist/{id}/items` (YouTube Music) | — | ❌ нужны для YouTube Music основным аккаунтом (этап D) |
-| Поиск `search/*`, `OnlineSearchResult`, `SourceSearchResult`, `LocalSearchScreen` | `SearchScreen`, `SourceSearch` | ◐ прямой поиск по источникам перенесён (ждёт сборки); локальный поиск по библиотеке; очередь из найденных треков (2.4.0); у YouTube Music пока только песни, остальные фильтры ❌ |
+| Поиск `search/*`, `OnlineSearchResult`, `SourceSearchResult`, `LocalSearchScreen` | `SearchScreen`, `SourceSearch`, `YtmCatalog` | ◐ прямой поиск по источникам перенесён (ждёт сборки); локальный поиск по библиотеке; очередь из найденных треков (2.4.0); YouTube Music: песни, видео, альбомы, артисты и плейлисты перенесены (ждут сборки); подкасты — этап F |
 | `recognition`, `recognition_history` | `RecognitionScreen` | ◐ новое, проверить (этап A) |
 | Библиотека `LibraryScreen`, `SpotifyLibraryScreen`, `library/*` | `LibraryScreen`, `LibrarySections`, `LocalScreens` | ◐ вкладки других аккаунтов, сортировка/фильтр по году, пометки «нет в аккаунте» ❌ |
 | `LibraryPodcastsScreen`, `online_podcast` | — | ❌ подкасты (YouTube) |

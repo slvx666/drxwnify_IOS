@@ -1,0 +1,86 @@
+import Foundation
+
+private func ytRun(_ text: String, pageType: String? = nil, browseId: String? = nil, videoId: String? = nil) -> JSONObject {
+    var run: JSONObject = ["text": text]
+    var endpoint: JSONObject = [:]
+    if let browseId {
+        var browse: JSONObject = ["browseId": browseId]
+        if let pageType {
+            browse["browseEndpointContextSupportedConfigs"] = [
+                "browseEndpointContextMusicConfig": ["pageType": pageType],
+            ]
+        }
+        endpoint["browseEndpoint"] = browse
+    }
+    if let videoId { endpoint["watchEndpoint"] = ["videoId": videoId] }
+    if !endpoint.isEmpty { run["navigationEndpoint"] = endpoint }
+    return run
+}
+
+private func ytItem(title: String, secondary: [JSONObject], browse: JSONObject? = nil, videoId: String? = nil) -> JSONObject {
+    var first = ytRun(title, videoId: videoId)
+    if let browse { first["navigationEndpoint"] = ["browseEndpoint": browse] }
+    var renderer: JSONObject = [
+        "flexColumns": [
+            ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [first]]]],
+            ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": secondary]]],
+        ],
+        "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": "https://img.test/cover.jpg", "width": 544, "height": 544]]]]],
+    ]
+    if let videoId { renderer["playlistItemData"] = ["videoId": videoId] }
+    if let browse { renderer["navigationEndpoint"] = ["browseEndpoint": browse] }
+    return ["musicResponsiveListItemRenderer": renderer]
+}
+
+private func ytBrowse(_ id: String, _ type: String) -> JSONObject {
+    [
+        "browseId": id,
+        "browseEndpointContextSupportedConfigs": [
+            "browseEndpointContextMusicConfig": ["pageType": type],
+        ],
+    ]
+}
+
+private func ytSearchRoot(_ items: [JSONObject]) -> JSONObject {
+    [
+        "contents": [
+            "tabbedSearchResultsRenderer": [
+                "tabs": [[
+                    "tabRenderer": [
+                        "content": [
+                            "sectionListRenderer": [
+                                "contents": [["musicShelfRenderer": ["contents": items]]],
+                            ],
+                        ],
+                    ],
+                ]],
+            ],
+        ],
+    ]
+}
+
+func testYouTubeCatalog() {
+    section("Каталог поиска YouTube Music")
+
+    let song = ytItem(title: "Get Lucky", secondary: [ytRun("Daft Punk", pageType: "MUSIC_PAGE_TYPE_ARTIST", browseId: "UC123"), ytRun("•"), ytRun("6:09")], videoId: "abcdefgh123")
+    let album = ytItem(title: "Random Access Memories", secondary: [ytRun("Album"), ytRun("•"), ytRun("Daft Punk", pageType: "MUSIC_PAGE_TYPE_ARTIST", browseId: "UC123"), ytRun("•"), ytRun("2013")], browse: ytBrowse("MPREb_test", "MUSIC_PAGE_TYPE_ALBUM"))
+    let artist = ytItem(title: "Daft Punk", secondary: [ytRun("Artist")], browse: ytBrowse("UC123", "MUSIC_PAGE_TYPE_ARTIST"))
+    let playlist = ytItem(title: "Discovery", secondary: [ytRun("Playlist"), ytRun("•"), ytRun("Drxwnify", pageType: "MUSIC_PAGE_TYPE_USER_CHANNEL", browseId: "UCowner"), ytRun("•"), ytRun("42 songs")], browse: ytBrowse("VLPL123", "MUSIC_PAGE_TYPE_PLAYLIST"))
+
+    let all = YtmCatalog.parseSearch(ytSearchRoot([song, album, artist, playlist]), filter: nil)
+    expect(all.tracks.count == 1 && all.tracks[0].id == "ytm_abcdefgh123", "песня сохраняет прямой videoId")
+    expect(all.tracks[0].durationMs == 369_000, "длительность песни разбирается")
+    expect(all.albums.count == 1 && all.albums[0].releaseDate == "2013", "альбом сохраняет год")
+    expect(all.albums[0].artists.first?.id == "ytm_UC123", "альбом сохраняет ссылку на исполнителя")
+    expect(all.artists.map { $0.id } == ["ytm_UC123"], "исполнитель получает Android-id")
+    expect(all.playlists.count == 1 && all.playlists[0].id == "ytm_PL123", "у плейлиста удаляется префикс VL")
+    expect(all.playlists[0].totalTracks == 42 && all.playlists[0].owner?.displayName == "Drxwnify", "плейлист сохраняет автора и число треков")
+
+    let albumsOnly = YtmCatalog.parseSearch(ytSearchRoot([song, album, artist, playlist]), filter: .albums)
+    expect(albumsOnly.tracks.isEmpty && albumsOnly.artists.isEmpty && albumsOnly.playlists.isEmpty && albumsOnly.albums.count == 1,
+           "фильтр альбомов не смешивает типы результатов")
+    let videosOnly = YtmCatalog.parseSearch(ytSearchRoot([song, album]), filter: .videos)
+    expect(videosOnly.tracks.count == 1 && videosOnly.albums.isEmpty, "видео используют тот же прямой источник воспроизведения")
+    let playlistsOnly = YtmCatalog.parseSearch(ytSearchRoot([song, album, artist, playlist]), filter: .playlists)
+    expect(playlistsOnly.playlists.count == 1 && playlistsOnly.tracks.isEmpty, "фильтр плейлистов оставляет только плейлисты")
+}

@@ -25,6 +25,7 @@ SOURCES=(
   Drxwnify/Playback/SponsorBlockManager.swift
   Drxwnify/Spotify/SpotifyModels.swift
   Drxwnify/Spotify/SpotifyAuth.swift
+  Drxwnify/Catalog/YtmCatalog.swift
   Drxwnify/Resolver/AudioModels.swift
   Drxwnify/Resolver/FuzzyTrackMatch.swift
   Drxwnify/Resolver/ParallelAudioResolver.swift
