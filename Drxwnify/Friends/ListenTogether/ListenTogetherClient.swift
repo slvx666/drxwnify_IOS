@@ -21,7 +21,8 @@ final class ListenTogetherClient: ObservableObject {
     private var pingTimer: Timer?
     private var sessionToken: String?
     private var storedUsername: String?
-    private var serverUrl: String = ListenTogetherServers.defaultServerUrl
+    private var settings: TypedStore?
+    private(set) var serverUrl: String = ListenTogetherServers.defaultServerUrl
     private var reconnectAttempts = 0
     private let maxReconnectAttempts = 5
 
@@ -31,10 +32,17 @@ final class ListenTogetherClient: ObservableObject {
         }
     }
 
-    func setServerUrl(_ url: String) {
-        self.serverUrl = url
-        UserDefaults.standard.set(url, forKey: "listen_together_server_url")
+    func configure(_ settings: TypedStore) {
+        self.settings = settings
+        serverUrl = settings.get(PK.listenTogetherServerUrl) ?? ListenTogetherServers.defaultServerUrl
     }
+
+    func setServerUrl(_ url: String) {
+        serverUrl = url
+        if let settings { settings.set(PK.listenTogetherServerUrl, url) } else { UserDefaults.standard.set(url, forKey: "listen_together_server_url") }
+    }
+
+    var preferredUsername: String { settings?.get(PK.listenTogetherUsername) ?? "" }
 
     // MARK: - Connection
 
@@ -153,7 +161,12 @@ final class ListenTogetherClient: ObservableObject {
 
         case MessageTypes.JOIN_REQUEST:
             if let p = payload as? JoinRequestPayload {
-                if !pendingJoinRequests.contains(where: { $0.userId == p.userId }) {
+                let blocked = (settings?.get(PK.listenTogetherBlockedUsers) ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                if blocked.contains(p.username) {
+                    rejectJoin(userId: p.userId, reason: "Blocked")
+                } else if settings?.get(PK.listenTogetherAutoApproval) == true {
+                    approveJoin(userId: p.userId)
+                } else if !pendingJoinRequests.contains(where: { $0.userId == p.userId }) {
                     pendingJoinRequests.append(p)
                 }
             }
@@ -241,7 +254,9 @@ final class ListenTogetherClient: ObservableObject {
 
         case MessageTypes.SUGGESTION_RECEIVED:
             if let p = payload as? SuggestionReceivedPayload {
-                if !suggestions.contains(where: { $0.suggestionId == p.suggestionId }) {
+                if settings?.get(PK.listenTogetherAutoApproveSuggestions) == true {
+                    approveSuggestion(id: p.suggestionId)
+                } else if !suggestions.contains(where: { $0.suggestionId == p.suggestionId }) {
                     suggestions.append(p)
                 }
             }
@@ -291,6 +306,7 @@ final class ListenTogetherClient: ObservableObject {
 
     func createRoom(username: String) {
         storedUsername = username
+        settings?.set(PK.listenTogetherUsername, username)
         if connectionState != .connected {
             connect()
         }
@@ -299,6 +315,7 @@ final class ListenTogetherClient: ObservableObject {
 
     func joinRoom(roomCode: String, username: String) {
         storedUsername = username
+        settings?.set(PK.listenTogetherUsername, username)
         if connectionState != .connected {
             connect()
         }

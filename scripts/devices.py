@@ -57,6 +57,7 @@ SCREENS = {
     'soundcloudimport': ('soundcloud_import', 'soundcloudimport'),
     'alarm': ('settings/player', 'alarm'),
     'youtube': ('login', 'youtube'),
+    'listentogethersettings': ('settings/integrations/listen_together', 'listentogethersettings'),
     'sponsorblock': ('settings/player/sponsorblock', 'sponsorblock'),
     'sources': ('settings/integrations/sources', 'sources'),
     'spectrum': (None, 'spectrum'),

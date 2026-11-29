@@ -402,6 +402,8 @@ struct IntegrationsScreen: View {
                                YandexAccountScreen(settings: settings))
                 integrationRow(L("vk_music"), "music.note.house", L("integration_vk_description"), connected: vkLinked,
                                VkAccountScreen(settings: settings))
+                integrationRow(L("listen_together"), "person.2.wave.2", L("ios_listen_together_desc"), connected: ListenTogetherClient.shared.roomState != nil,
+                               ListenTogetherSettingsScreen(settings: settings))
                 integrationRow("YouTube Music", "play.rectangle", L("integration_youtube_description"), connected: YouTubeAuth.isLoggedIn, YouTubeLoginScreen())
                 integrationRow("SoundCloud", "cloud", L("integration_soundcloud_description"), connected: false, SoundCloudImportScreen())
                 integrationRow("Last.fm", "dot.radiowaves.up.forward", L("ios_lastfm_genres_desc"), connected: lastfmLinked,

@@ -231,7 +231,7 @@ private struct ListenTogetherTab: View {
                             .autocapitalization(.allCharacters)
                             .disableAutocorrection(true)
                         Button(action: {
-                            let name = friends.profile?.name ?? "Guest"
+                            let name = (client.preferredUsername.isEmpty ? nil : client.preferredUsername) ?? friends.profile?.name ?? "Guest"
                             client.joinRoom(roomCode: joinCode, username: name)
                         }) {
                             Text(L("ios_listen_join_btn"))
@@ -241,7 +241,7 @@ private struct ListenTogetherTab: View {
                     }
 
                     Button(action: {
-                        let name = friends.profile?.name ?? "Host"
+                        let name = (client.preferredUsername.isEmpty ? nil : client.preferredUsername) ?? friends.profile?.name ?? "Host"
                         client.createRoom(username: name)
                     }) {
                         Label(L("ios_listen_create_room"), systemImage: "plus.circle")

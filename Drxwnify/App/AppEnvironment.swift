@@ -65,6 +65,7 @@ final class AppEnvironment: ObservableObject {
         spotify.yandex = YandexAPI(settings: prefs.settings)
         spotify.vkCatalog = VkCatalog(vk: vk)
         MainAccount.shared.configure(prefs.settings)
+        ListenTogetherClient.shared.configure(prefs.settings)
         likes = LikeManager(database: database, settings: prefs.settings, spotify: spotify)
         player.catalog = spotify
         BlockedTracks.shared.configure(prefs)
