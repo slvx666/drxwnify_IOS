@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Что есть у каждого привязанного музыкального аккаунта (Android 2.3.0 `AccountCommonSettings`):
-/// основной ли он, вкладка в библиотеке (по умолчанию выключена), куда уходит лайк, перенос в основной, статистика.
+/// основной ли он, вкладка в библиотеке (по умолчанию выключена), перенос в основной, статистика.
 struct AccountCommonSection: View {
     let source: CatalogSource
     @EnvironmentObject private var env: AppEnvironment
