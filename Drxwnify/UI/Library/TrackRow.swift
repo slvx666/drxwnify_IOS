@@ -57,8 +57,39 @@ struct TrackRow: View {
         }
         .buttonStyle(PlainButtonStyle())
         .modifier(BlockedLook(track: track))
+        .modifier(TrackSwipeActions(track: track, removeTitle: removeTitle, onRemove: onRemove))
         .trackContextMenu(track, removeTitle: removeTitle, onRemove: onRemove)
         .themedRow()
+    }
+}
+
+struct TrackSwipeActions: ViewModifier {
+    let track: Track
+    var removeTitle: String? = nil
+    var onRemove: (() -> Void)? = nil
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var likes: LikeManager
+
+    func body(content: Content) -> some View {
+        content
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                Button(action: { player.playNext([track]) }) {
+                    Label(L("queue_play_next"), systemImage: "text.insert")
+                }
+                .tint(.accentColor)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if let title = removeTitle, let remove = onRemove {
+                    Button(role: .destructive, action: remove) {
+                        Label(title, systemImage: "minus.circle")
+                    }
+                }
+                Button(action: { likes.toggle(track) }) {
+                    Label(L(likes.isLiked(track) ? "action_remove_like" : "action_like"),
+                          systemImage: likes.isLiked(track) ? "heart.slash" : "heart")
+                }
+                .tint(.pink)
+            }
     }
 }
 

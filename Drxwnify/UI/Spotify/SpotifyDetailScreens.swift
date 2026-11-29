@@ -623,10 +623,9 @@ struct AlbumButtonsRow: View {
         .sheet(isPresented: Binding(get: { shareFiles != nil }, set: { if !$0 { shareFiles = nil } })) {
             ShareSheet(items: shareFiles ?? [])
         }
-        .alert(isPresented: $confirmRemove) {
-            Alert(title: Text(L("remove_download")),
-                  primaryButton: .destructive(Text(L("ios_delete"))) { downloads.remove(tracks.map { $0.id }) },
-                  secondaryButton: .cancel())
+        .confirmationDialog(L("remove_download"), isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button(L("ios_delete"), role: .destructive) { downloads.remove(tracks.map { $0.id }) }
+            Button(L("cancel"), role: .cancel) {}
         }
     }
 

@@ -105,16 +105,14 @@ struct YouTubeLoginScreen: View {
                 }
             })
         }
-        .alert(isPresented: $showLogoutDialog) {
-            Alert(
-                title: Text(L("logout_dialog_title")),
-                message: Text(L("logout_dialog_message")),
-                primaryButton: .destructive(Text(L("action_logout"))) {
-                    YouTubeAuth.logout()
-                    refreshState()
-                },
-                secondaryButton: .cancel(Text(L("cancel")))
-            )
+        .confirmationDialog(L("logout_dialog_title"), isPresented: $showLogoutDialog, titleVisibility: .visible) {
+            Button(L("action_logout"), role: .destructive) {
+                YouTubeAuth.logout()
+                refreshState()
+            }
+            Button(L("cancel"), role: .cancel) {}
+        } message: {
+            Text(L("logout_dialog_message"))
         }
     }
 

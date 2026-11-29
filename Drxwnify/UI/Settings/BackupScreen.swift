@@ -10,8 +10,6 @@ struct BackupScreen: View {
         let id = UUID()
         let title: String
         let text: String
-        /// Подтверждение «Восстановить?» для этого файла (иначе — просто сообщение).
-        var confirm: URL? = nil
     }
 
     private struct SharedFile: Identifiable {
@@ -24,6 +22,7 @@ struct BackupScreen: View {
     @State private var restored: BackupManager.Summary?
     @State private var showPicker = false
     @State private var notice: Notice?
+    @State private var restoreURL: URL?
     @State private var shared: SharedFile?
     /// Копии `.backup` в папке приложения («Файлы» → «На iPhone» → Drxwnify, или положенные с компьютера).
     @State private var found: [URL] = []
@@ -79,22 +78,23 @@ struct BackupScreen: View {
         .sheet(item: $shared) { file in
             ShareSheet(items: [file.url])
         }
-        // Одно окно на экран: на iOS 15–16 из нескольких `.alert` работает только последний.
         .alert(item: $notice) { n in
-            if let url = n.confirm {
-                return Alert(
-                    title: Text(n.title),
-                    message: Text(n.text),
-                    primaryButton: .destructive(Text(L("ios_restore"))) { restoreBackup(url) },
-                    secondaryButton: .cancel()
-                )
+            Alert(title: Text(n.title), message: Text(n.text), dismissButton: .default(Text("OK")))
+        }
+        .confirmationDialog(L("ios_backup_restore_confirm_title"),
+                            isPresented: Binding(get: { restoreURL != nil }, set: { if !$0 { restoreURL = nil } }),
+                            titleVisibility: .visible) {
+            Button(L("ios_restore"), role: .destructive) {
+                if let url = restoreURL { restoreBackup(url) }
             }
-            return Alert(title: Text(n.title), message: Text(n.text), dismissButton: .default(Text("OK")))
+            Button(L("cancel"), role: .cancel) {}
+        } message: {
+            Text(L("ios_backup_restore_confirm_text"))
         }
     }
 
     private func askRestore(_ url: URL) {
-        notice = Notice(title: L("ios_backup_restore_confirm_title"), text: L("ios_backup_restore_confirm_text"), confirm: url)
+        restoreURL = url
     }
 
     private func summarySection(_ title: String, _ s: BackupManager.Summary) -> some View {

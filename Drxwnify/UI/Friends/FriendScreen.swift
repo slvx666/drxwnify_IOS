@@ -102,13 +102,12 @@ struct FriendScreen: View {
         .listStyle(InsetGroupedListStyle())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .alert(isPresented: $confirmRemove) {
-            Alert(title: Text(L("ios_friends_remove_confirm", name)),
-                  primaryButton: .destructive(Text(L("ios_friends_remove"))) {
-                      friends.removeFriend(pubkey)
-                      presentation.wrappedValue.dismiss()
-                  },
-                  secondaryButton: .cancel(Text(L("cancel"))))
+        .confirmationDialog(L("ios_friends_remove_confirm", name), isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button(L("ios_friends_remove"), role: .destructive) {
+                friends.removeFriend(pubkey)
+                presentation.wrappedValue.dismiss()
+            }
+            Button(L("cancel"), role: .cancel) {}
         }
         .onAppear { friends.startLive() }
         .onDisappear { friends.stopLive() }

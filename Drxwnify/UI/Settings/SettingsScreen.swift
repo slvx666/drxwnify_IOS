@@ -426,16 +426,15 @@ struct SpotifyAccountScreen: View {
         .navigationTitle("Spotify")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showLogin) { SpotifyLoginScreen().environmentObject(env) }
-        .alert(isPresented: $confirmLogout) {
-            Alert(title: Text(L("ios_spotify_logout_confirm")),
-                  primaryButton: .destructive(Text(L("action_logout"))) {
-                      let tokens = env.spotifyTokens
-                      Task {
-                          await tokens.logout()
-                          await MainActor.run { MainAccount.shared.didUnlink(.SPOTIFY) }
-                      }
-                  },
-                  secondaryButton: .cancel())
+        .confirmationDialog(L("ios_spotify_logout_confirm"), isPresented: $confirmLogout, titleVisibility: .visible) {
+            Button(L("action_logout"), role: .destructive) {
+                let tokens = env.spotifyTokens
+                Task {
+                    await tokens.logout()
+                    await MainActor.run { MainAccount.shared.didUnlink(.SPOTIFY) }
+                }
+            }
+            Button(L("cancel"), role: .cancel) {}
         }
     }
 }
@@ -539,16 +538,15 @@ struct PrivacySettingsScreen: View {
         .listStyle(InsetGroupedListStyle())
         .listMiniPlayerSpace()
         .navigationTitle(L("privacy"))
-        .alert(isPresented: $confirmClear) {
-            let lib = AppEnvironment.shared.library
-            return Alert(
-                title: Text(clearingListen ? L("clear_listen_history") : L("clear_search_history")),
-                message: Text(clearingListen ? L("clear_listen_history_confirm") : L("clear_search_history_confirm")),
-                primaryButton: .destructive(Text(clearingListen ? L("clear_listen_history") : L("clear_search_history"))) {
-                    if clearingListen { lib.clearListenHistory() } else { lib.clearSearchHistory() }
-                },
-                secondaryButton: .cancel()
-            )
+        .confirmationDialog(clearingListen ? L("clear_listen_history") : L("clear_search_history"),
+                            isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(clearingListen ? L("clear_listen_history") : L("clear_search_history"), role: .destructive) {
+                let lib = AppEnvironment.shared.library
+                if clearingListen { lib.clearListenHistory() } else { lib.clearSearchHistory() }
+            }
+            Button(L("cancel"), role: .cancel) {}
+        } message: {
+            Text(clearingListen ? L("clear_listen_history_confirm") : L("clear_search_history_confirm"))
         }
     }
 }
@@ -635,10 +633,9 @@ struct StorageSettingsScreen: View {
         .onAppear {
             imageBytes = ((ImagePipeline.shared.configuration.dataCache as? DataCache)?.totalSize ?? 0) + URLCache.shared.currentDiskUsage
         }
-        .alert(isPresented: $confirmClear) {
-            Alert(title: Text(L("clear_all_downloads")),
-                  primaryButton: .destructive(Text(L("ios_delete"))) { downloads.removeAll() },
-                  secondaryButton: .cancel())
+        .confirmationDialog(L("clear_all_downloads"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(L("ios_delete"), role: .destructive) { downloads.removeAll() }
+            Button(L("cancel"), role: .cancel) {}
         }
     }
 }

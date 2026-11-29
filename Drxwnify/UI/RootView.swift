@@ -389,14 +389,43 @@ struct TopBarIcons: View {
     }
 }
 
-/// Лист на половину экрана с iOS 16 (как нижний лист Android), раньше — обычный.
+/// Лист на половину экрана с возможностью развернуть; на iOS 15 высоты задаёт системный UISheetPresentationController.
 struct MediumSheet: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 16.0, *) {
             content.presentationDetents([.medium, .large]).presentationDragIndicator(.hidden)
         } else {
-            content
+            content.background(MediumSheetBridge())
         }
+    }
+}
+
+private struct MediumSheetBridge: UIViewControllerRepresentable {
+    final class Controller: UIViewController {
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            configureSheet()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            configureSheet()
+        }
+
+        func configureSheet() {
+            DispatchQueue.main.async { [weak self] in
+                guard let sheet = self?.sheetPresentationController else { return }
+                sheet.detents = [.medium(), .large()]
+                sheet.selectedDetentIdentifier = .medium
+                sheet.prefersGrabberVisible = false
+            }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.configureSheet()
     }
 }
 

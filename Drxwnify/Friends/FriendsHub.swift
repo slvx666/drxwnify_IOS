@@ -471,7 +471,7 @@ final class FriendsHub: ObservableObject {
         if liveUsers == 0 && listeningTo == nil { closeLive() }
     }
 
-    private func restartLive() {
+    func restartLive() {
         guard !liveSubs.isEmpty else { return }
         closeLive()
         openLive()

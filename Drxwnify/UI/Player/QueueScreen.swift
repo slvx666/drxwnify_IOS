@@ -25,15 +25,12 @@ struct QueueScreen: View {
         }
         .background(AppTheme.rowBackground.ignoresSafeArea())
         .themedSheet()
-        .alert(isPresented: $confirmClear) {
-            Alert(
-                title: Text(L("ios_clear_queue")),
-                primaryButton: .destructive(Text(L("ios_clear_queue"))) {
-                    player.clearQueue()
-                    presentation.wrappedValue.dismiss()
-                },
-                secondaryButton: .cancel(Text(L("cancel")))
-            )
+        .confirmationDialog(L("ios_clear_queue"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(L("ios_clear_queue"), role: .destructive) {
+                player.clearQueue()
+                presentation.wrappedValue.dismiss()
+            }
+            Button(L("cancel"), role: .cancel) {}
         }
     }
 
@@ -122,6 +119,7 @@ struct QueueScreen: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { player.jump(to: index) }
+        .modifier(TrackSwipeActions(track: track))
         .trackContextMenu(track, isCurrent: isCurrent)
         .listRowBackground(isCurrent ? Color.accentColor.opacity(0.18) : Color.clear)
     }

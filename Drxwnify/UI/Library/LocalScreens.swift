@@ -193,13 +193,12 @@ private struct LocalPlaylistContent: View {
         } label: {
             Image(systemName: "ellipsis.circle").frame(width: 36, height: 36)
         })
-        .alert(isPresented: $confirmDelete) {
-            Alert(title: Text(L("delete_playlist_confirm", name)),
-                  primaryButton: .destructive(Text(L("delete"))) {
-                      library.deletePlaylist(playlist.id)
-                      presentation.wrappedValue.dismiss()
-                  },
-                  secondaryButton: .cancel(Text(L("cancel"))))
+        .confirmationDialog(L("delete_playlist_confirm", name), isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(L("delete"), role: .destructive) {
+                library.deletePlaylist(playlist.id)
+                presentation.wrappedValue.dismiss()
+            }
+            Button(L("cancel"), role: .cancel) {}
         }
         .onAppear {
             if name.isEmpty { name = playlist.name }

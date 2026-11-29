@@ -139,10 +139,11 @@ struct SearchScreen: View {
         .background(NavigationLink(destination: GenreScreen(genre: openGenre ?? ""),
                                    isActive: Binding(get: { openGenre != nil }, set: { if !$0 { openGenre = nil } })) { EmptyView() }
                         .opacity(0))
-        .alert(isPresented: $confirmClear) {
-            Alert(title: Text(L("clear_search_history")), message: Text(L("clear_search_history_confirm")),
-                  primaryButton: .destructive(Text(L("clear_search_history"))) { model.clearHistory() },
-                  secondaryButton: .cancel(Text(L("cancel"))))
+        .confirmationDialog(L("clear_search_history"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(L("clear_search_history"), role: .destructive) { model.clearHistory() }
+            Button(L("cancel"), role: .cancel) {}
+        } message: {
+            Text(L("clear_search_history_confirm"))
         }
     }
 

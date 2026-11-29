@@ -103,6 +103,7 @@ private struct ChatsListView: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .refreshable { chats.refresh() }
     }
 }
 
@@ -288,6 +289,7 @@ private struct ListenTogetherTab: View {
         }}
         .themedList()
         .listStyle(InsetGroupedListStyle())
+        .refreshable { friends.restartLive() }
     }
 }
 
@@ -506,6 +508,7 @@ private struct FriendsListView: View {
         }}
         .themedList()
         .listStyle(InsetGroupedListStyle())
+        .refreshable { friends.restartLive() }
         .sheet(isPresented: $showAdd) { AddFriendSheet().environmentObject(friends) }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in clock = FriendsHub.nowMs() }
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) { ShareSheet(items: shareItems ?? []) }

@@ -93,6 +93,7 @@ struct SpotifyTrackRow: View {
         }
         .buttonStyle(PlainButtonStyle())
         .modifier(BlockedLook(track: Track(track, album: album)))
+        .modifier(TrackSwipeActions(track: Track(track, album: album)))
         .trackContextMenu(Track(track, album: album))
         .themedRow()
     }

@@ -184,15 +184,10 @@ private struct HomeContent: View {
     }
 }
 
-/// Жест «обновить» (на iOS 16+ — у `ScrollView`).
 private struct HomeRefresh: ViewModifier {
     let action: () -> Void
     func body(content: Content) -> some View {
-        if #available(iOS 16.0, *) {
-            content.refreshable { action() }
-        } else {
-            content
-        }
+        content.refreshable { action() }
     }
 }
 
