@@ -2,7 +2,7 @@ import Foundation
 
 /// Чистый Swift ID3v2.3 теггер (TIT2, TPE1, TALB, APIC) для экспорта `.mp3` с метаданными и обложкой.
 enum ID3TagWriter {
-    static func write(to mp3URL: URL, title: String, artist: String, album: String?, artworkJPEG: Data?) {
+    static func write(to mp3URL: URL, title: String, artist: String, album: String?, artworkJPEG: Data?, lyrics: String? = nil) {
         guard var audio = try? Data(contentsOf: mp3URL), audio.count > 16 else { return }
 
         // Если в начале уже есть ID3v2-заголовок — срезаем его перед записью свежего.
@@ -18,9 +18,10 @@ enum ID3TagWriter {
         }
 
         var frames = Data()
-        frames.append(textFrame(id: "TIT2", value: title))
+        if !title.isEmpty { frames.append(textFrame(id: "TIT2", value: title)) }
         if !artist.isEmpty { frames.append(textFrame(id: "TPE1", value: artist)) }
         if let album = album, !album.isEmpty { frames.append(textFrame(id: "TALB", value: album)) }
+        if let lyrics = lyrics, !lyrics.isEmpty { frames.append(lyricsFrame(lyrics)) }
         if let jpeg = artworkJPEG, !jpeg.isEmpty { frames.append(apicFrame(jpeg: jpeg)) }
 
         var header = Data([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]) // "ID3" v2.3.0 flags=0
@@ -39,6 +40,14 @@ enum ID3TagWriter {
             payload.append(encoded)
         }
         return makeFrame(id: id, payload: payload)
+    }
+
+    private static func lyricsFrame(_ value: String) -> Data {
+        var payload = Data([0x01])
+        payload.append("eng".data(using: .ascii)!)
+        payload.append(Data([0xFF, 0xFE, 0x00, 0x00, 0xFF, 0xFE]))
+        if let encoded = value.data(using: .utf16LittleEndian) { payload.append(encoded) }
+        return makeFrame(id: "USLT", payload: payload)
     }
 
     private static func apicFrame(jpeg: Data) -> Data {

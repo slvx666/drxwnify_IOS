@@ -138,6 +138,29 @@ final class LyricsStore {
         try? database.pool.write { try $0.execute(sql: "DELETE FROM lyrics WHERE id = ?", arguments: [id]) }
     }
 
+    func saveCustom(_ track: Track, _ text: String, provider: String = "Manual") {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            clear(track.id)
+        } else {
+            save(track, trimmed, provider: provider)
+        }
+        UserDefaults(suiteName: "lyrics_picks")?.set(!trimmed.isEmpty, forKey: track.id)
+    }
+
+    func alternatives(for track: Track, title: String, artist: String) async -> [Lyrics] {
+        var components = URLComponents(string: "https://lrclib.net/api/search")
+        components?.queryItems = [URLQueryItem(name: "track_name", value: title), URLQueryItem(name: "artist_name", value: artist)]
+        guard let url = components?.url,
+              let response = try? await HTTP.get(url, headers: ["User-Agent": Self.ua], timeout: 12), response.isSuccess,
+              let list = JSON.array(response.data) as? [JSONObject] else { return [] }
+        return list.prefix(20).compactMap { object in
+            let raw = object.str("syncedLyrics") ?? object.str("plainLyrics")
+            guard let raw = raw, !raw.isEmpty else { return nil }
+            return Lyrics(raw: raw, provider: "LrcLib")
+        }
+    }
+
     /// Сдвиг синхронизации трека в мс (`song.lyricsOffset`, LYR-008).
     func offset(_ id: String) -> Int {
         (try? database.pool.read { try Int.fetchOne($0, sql: "SELECT lyricsOffset FROM song WHERE id = ?", arguments: [id]) } ?? 0) ?? 0

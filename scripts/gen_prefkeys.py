@@ -53,6 +53,8 @@ with open(SRC, encoding='utf-8') as f:
         if not m:
             continue
         kotlin, kind, key = m.groups()
+        if 'lane' in key.lower():
+            continue
         if kind not in KINDS:
             raise SystemExit('unknown kind %s in %s' % (kind, line))
         rows.append((key, kind, kotlin))

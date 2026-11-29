@@ -283,6 +283,7 @@ struct PlayerSettingsScreen: View {
                         Text("\(Int(settings.get(PK.historyDuration) ?? 30)) s").foregroundColor(.secondary)
                     }
                 }
+                PrefToggle(title: L("embed_lyrics_downloads"), subtitle: L("embed_lyrics_downloads_desc"), key: PK.embedLyricsInDownloads, defaultValue: false, settings: settings)
                 Toggle(L("varispeed"), isOn: Binding(get: { player.pitchFollowsRate }, set: { player.setPitchFollowsRate($0) }))
                 Toggle(L("play_over_other_audio"), isOn: Binding(
                     get: { !(settings.get(PK.audioFocusEnabled) ?? true) },

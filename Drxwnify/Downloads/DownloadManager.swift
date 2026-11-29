@@ -49,6 +49,7 @@ final class DownloadManager: ObservableObject, @unchecked Sendable {
 
     private let engine: AudioFallbackEngine
     private let database: AppDatabase
+    private let settings: TypedStore
     private var items: [String: Item] = [:]
     private var queue: [Track] = []
     private var running: [String: Task<Void, Never>] = [:]
@@ -62,9 +63,10 @@ final class DownloadManager: ObservableObject, @unchecked Sendable {
 
     private static var indexURL: URL { folder.appendingPathComponent("downloads.json") }
 
-    init(engine: AudioFallbackEngine, database: AppDatabase) {
+    init(engine: AudioFallbackEngine, database: AppDatabase, settings: TypedStore) {
         self.engine = engine
         self.database = database
+        self.settings = settings
         if let data = try? Data(contentsOf: Self.indexURL), let saved = try? JSONDecoder().decode([String: Item].self, from: data) {
             // Файл могли удалить снаружи — такие записи отбрасываются.
             items = saved.filter { FileManager.default.fileExists(atPath: Self.folder.appendingPathComponent($0.value.file).path) }
@@ -210,11 +212,16 @@ final class DownloadManager: ObservableObject, @unchecked Sendable {
         revision += 1
         let db = database
         let path = Self.folder.appendingPathComponent(item.file).path
+        let file = Self.folder.appendingPathComponent(item.file)
+        let shouldEmbed = settings.get(PK.embedLyricsInDownloads) ?? false
         DispatchQueue.global(qos: .utility).async {
             try? db.pool.write { d in
                 try SongStore.ensure(d, track)
                 try d.execute(sql: "UPDATE song SET isDownloaded = 1, dateDownload = ?, localPath = ? WHERE id = ?",
                               arguments: [SongStore.nowMs(), path, track.id])
+            }
+            if shouldEmbed, let lyrics = LyricsEmbed.text(for: track, database: db) {
+                Task { await LyricsEmbed.embed(lyrics, in: file) }
             }
         }
         pump()

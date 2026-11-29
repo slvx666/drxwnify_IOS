@@ -38,6 +38,8 @@ enum PK {
     static let gridItemSize = PrefKey<String>("gridItemSize", .string)
     /// SliderStyleKey
     static let sliderStyle = PrefKey<String>("sliderStyle", .string)
+    /// RingCoverSpinKey
+    static let ringCoverSpin = PrefKey<Bool>("ringCoverSpin", .bool)
     /// SquigglySliderKey
     static let squigglySlider = PrefKey<Bool>("squigglySlider", .bool)
     /// SwipeToSongKey
@@ -176,6 +178,8 @@ enum PK {
     static let maxSongCacheSize = PrefKey<Int>("maxSongCacheSize", .int)
     /// EnableSongCacheKey
     static let enableSongCache = PrefKey<Bool>("enableSongCache", .bool)
+    /// EmbedLyricsInDownloadsKey
+    static let embedLyricsInDownloads = PrefKey<Bool>("embedLyricsInDownloads", .bool)
     /// PreCacheTracksKey
     static let preCacheTracks = PrefKey<Int>("preCacheTracks", .int)
     /// PreCacheOnlyWifiKey
@@ -450,10 +454,6 @@ enum PK {
     static let simpMusicMigrationDone = PrefKey<Bool>("simpMusicMigrationDone", .bool)
     /// QueueEditLockKey
     static let queueEditLock = PrefKey<Bool>("queueEditLock", .bool)
-    /// ShowWrappedCardKey
-    static let showWrappedCard = PrefKey<Bool>("show_wrapped_card", .bool)
-    /// WrappedSeenKey
-    static let wrappedSeen = PrefKey<Bool>("wrapped_seen", .bool)
     /// LastSeenVersionKey
     static let lastSeenVersion = PrefKey<String>("lastSeenVersion", .string)
     /// ShowRecognizeButtonKey
@@ -651,6 +651,7 @@ enum PK {
         "slimNavBar": .bool,
         "gridItemSize": .string,
         "sliderStyle": .string,
+        "ringCoverSpin": .bool,
         "squigglySlider": .bool,
         "SwipeToSong": .bool,
         "SwipeToRemoveSong": .bool,
@@ -720,6 +721,7 @@ enum PK {
         "maxImageCacheSize": .int,
         "maxSongCacheSize": .int,
         "enableSongCache": .bool,
+        "embedLyricsInDownloads": .bool,
         "preCacheTracks": .int,
         "preCacheOnlyWifi": .bool,
         "downloadFolderUri": .string,
@@ -857,8 +859,6 @@ enum PK {
         "lyricsProviderOrder": .string,
         "simpMusicMigrationDone": .bool,
         "queueEditLock": .bool,
-        "show_wrapped_card": .bool,
-        "wrapped_seen": .bool,
         "lastSeenVersion": .string,
         "showRecognizeButton": .bool,
         "showPlayRandomButton": .bool,

@@ -30,14 +30,15 @@ func testPlaybackMetadata() {
     let audio = Data([0xFF, 0xFB, 0x90, 0x64] + (0..<28).map { UInt8($0) })
     try? audio.write(to: mp3)
     let jpeg = Data([0xFF, 0xD8, 0xFF] + (0..<300).map { UInt8($0 & 0xFF) } + [0xFF, 0xD9])
-    ID3TagWriter.write(to: mp3, title: "Песня № 1", artist: "Исполнитель Ё", album: "Альбом", artworkJPEG: jpeg)
+    ID3TagWriter.write(to: mp3, title: "Песня № 1", artist: "Исполнитель Ё", album: "Альбом", artworkJPEG: jpeg, lyrics: "Первая строка\nВторая строка")
 
     let tagged = try? Data(contentsOf: mp3)
     expect(tagged?.prefix(3) == Data("ID3".utf8), "MP3 начинается с ID3")
     expect(tagged?[3] == 3 && tagged?[4] == 0, "версия тега ID3v2.3.0")
     expect(id3Text("TIT2", in: tagged ?? Data()) == "Песня № 1", "TIT2 сохраняет кириллицу")
     expect(id3Text("TPE1", in: tagged ?? Data()) == "Исполнитель Ё", "TPE1 сохраняет исполнителя")
-    expect(id3Text("TALB", in: tagged ?? Data()) == "Альбом", "TALB сохраняет альбом")
+    expect(id3Frame("TALB", in: tagged ?? Data()) != nil && id3Text("TALB", in: tagged ?? Data()) == "Альбом", "TALB сохраняет альбом")
+    expect(id3Frame("USLT", in: tagged ?? Data()) != nil, "USLT сохраняет текст песни")
     expect(id3Frame("APIC", in: tagged ?? Data())?.suffix(jpeg.count) == jpeg, "APIC сохраняет JPEG целиком")
     expect(tagged?.suffix(audio.count) == audio, "аудиоданные после тега не изменены")
     if let tagged = tagged {

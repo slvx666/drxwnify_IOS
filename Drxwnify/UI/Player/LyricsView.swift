@@ -16,6 +16,13 @@ struct LyricsView: View {
     @State private var translated: [Int: String] = [:]
     @State private var translating = false
     @State private var translateError: String?
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var finding = false
+    @State private var searching = false
+    @State private var alternatives: [Lyrics] = []
+    @State private var searchTitle = ""
+    @State private var searchArtist = ""
 
     /// Точная позиция: опрос плеера 10 раз в секунду, пока текст на экране (позиция плеера идёт шагом 0,5 с).
     @State private var livePosition: Double = 0
@@ -76,6 +83,16 @@ struct LyricsView: View {
                 VStack(spacing: 12) {
                     Text(L("lyrics_not_found")).foregroundColor(.secondary)
                     Button(L("retry")) { load(refresh: true) }
+                    Button(L("edit_lyrics")) {
+                        draft = ""
+                        editing = true
+                    }
+                    Button(L("search_lyrics")) {
+                        searchTitle = player.current?.title ?? ""
+                        searchArtist = player.current?.artistNames ?? ""
+                        alternatives = []
+                        finding = true
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -89,6 +106,56 @@ struct LyricsView: View {
             if abs(p - livePosition) > 0.04 { livePosition = p }
         }
         .onChange(of: player.current?.id) { _ in load(refresh: false) }
+        .sheet(isPresented: $editing) {
+            NavigationView {
+                TextEditor(text: $draft)
+                    .padding(.horizontal, 8)
+                    .navigationTitle(L("edit_lyrics"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button(L("cancel")) { editing = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(L("save")) {
+                                guard let track = player.current else { return }
+                                env.lyrics.saveCustom(track, draft, provider: lyrics?.provider ?? "Manual")
+                                editing = false
+                                loadedFor = ""
+                                load(refresh: false)
+                            }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+        }
+        .sheet(isPresented: $finding) {
+            NavigationView {
+                List {
+                    Section {
+                        TextField(L("song_title"), text: $searchTitle)
+                        TextField(L("song_artists"), text: $searchArtist)
+                        Button(action: findAlternatives) {
+                            HStack {
+                                Text(L("search_lyrics"))
+                                if searching { Spacer(); ProgressView() }
+                            }
+                        }.disabled(searching)
+                    }
+                    ForEach(Array(alternatives.enumerated()), id: \.offset) { _, candidate in
+                        Button(action: { chooseAlternative(candidate) }) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(candidate.lines.map { $0.text }.joined(separator: "\n")).lineLimit(3)
+                                Label(candidate.provider, systemImage: candidate.isSynced ? "clock" : "text.alignleft")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle(L("search_lyrics"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("cancel")) { finding = false } } }
+            }
+            .navigationViewStyle(.stack)
+        }
     }
 
     @ViewBuilder private func lineView(_ line: LyricLine, synced: Bool) -> some View {
@@ -160,6 +227,16 @@ struct LyricsView: View {
     private var menu: some View {
         Menu {
             Button(action: { load(refresh: true) }) { Label(L("refetch"), systemImage: "arrow.clockwise") }
+            Button(action: {
+                draft = lyrics?.raw ?? ""
+                editing = true
+            }) { Label(L("edit_lyrics"), systemImage: "square.and.pencil") }
+            Button(action: {
+                searchTitle = player.current?.title ?? ""
+                searchArtist = player.current?.artistNames ?? ""
+                alternatives = []
+                finding = true
+            }) { Label(L("search_lyrics"), systemImage: "magnifyingglass") }
             Button(action: copyAll) { Label(L("ios_copy"), systemImage: "doc.on.doc") }
             // Android: пункт меню текста включает и выключает ИИ-перевод (ключ — в «Настройки → Контент»).
             if hasAiKey {
@@ -252,6 +329,27 @@ struct LyricsView: View {
         UIPasteboard.general.string = l.lines.map { $0.text }.joined(separator: "\n")
         copied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+    }
+
+    private func findAlternatives() {
+        guard let track = player.current else { return }
+        searching = true
+        let title = searchTitle, artist = searchArtist
+        Task {
+            let found = await env.lyrics.alternatives(for: track, title: title, artist: artist)
+            await MainActor.run {
+                alternatives = found
+                searching = false
+            }
+        }
+    }
+
+    private func chooseAlternative(_ candidate: Lyrics) {
+        guard let track = player.current else { return }
+        env.lyrics.saveCustom(track, candidate.raw, provider: candidate.provider)
+        finding = false
+        lyrics = candidate
+        loadedFor = track.id
     }
 
     private func load(refresh: Bool) {

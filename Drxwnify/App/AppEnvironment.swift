@@ -78,7 +78,7 @@ final class AppEnvironment: ObservableObject {
         AppTheme.current.applyAppearance()
         friends = FriendsHub(prefs: prefs, database: database)
         chats = ChatHub(friends: friends, prefs: prefs)
-        downloads = DownloadManager(engine: audio, database: database)
+        downloads = DownloadManager(engine: audio, database: database, settings: prefs.settings)
         let dl = downloads
         let lib = library
         player.localAudio = { track in
