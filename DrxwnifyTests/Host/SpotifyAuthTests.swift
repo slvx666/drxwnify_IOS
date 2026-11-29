@@ -19,4 +19,19 @@ func testSpotifyAuth() {
     expect(o.obj("a")?.int("f") == nil && o.obj("a")?.str("z") == nil, "дробное и null дают nil")
     expect(o.objects("l").count == 1, "objects пропускает не-объекты")
     expect("spotify:track:abc".substringAfterLast(":") == "abc" && "abc".substringAfterLast(":") == "abc", "substringAfterLast")
+
+    section("Папки медиатеки Spotify")
+    let nested = JSON.object("{\"__typename\":\"FolderResponseWrapper\",\"_uri\":\"spotify:folder:nested\",\"name\":\"Ignored\",\"data\":{\"name\":\"Nested\",\"numberOfItems\":7}}")!
+    let nestedFolder = SpotifyLibraryEntry.folder(typeName: "FolderResponseWrapper", uri: "spotify:folder:nested", wrapper: nested, pinned: true, addedAt: nil)
+    expect(nestedFolder?.name == "Nested" && nestedFolder?.totalCount == 7 && nestedFolder?.pinned == true,
+           "название в data имеет приоритет, numberOfItems поддерживается")
+    let root = JSON.object("{\"__typename\":\"FolderResponseWrapper\",\"name\":\"Root folder\",\"totalLength\":3}")!
+    let rootFolder = SpotifyLibraryEntry.folder(typeName: "FolderResponseWrapper", uri: "spotify:folder:root", wrapper: root, pinned: false, addedAt: nil)
+    expect(rootFolder?.id == "root" && rootFolder?.name == "Root folder" && rootFolder?.totalCount == 3,
+           "название и число элементов в корне wrapper")
+    let malformed = JSON.object("{\"data\":{}}")!
+    expect(SpotifyLibraryEntry.folder(typeName: "FolderResponseWrapper", uri: "spotify:folder:bad", wrapper: malformed, pinned: false, addedAt: nil) == nil,
+           "папка без названия отбрасывается")
+    expect(SpotifyLibraryEntry.folder(typeName: "PlaylistResponseWrapper", uri: "spotify:playlist:no", wrapper: root, pinned: false, addedAt: nil) == nil,
+           "другой тип не разбирается как папка")
 }

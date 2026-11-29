@@ -730,6 +730,13 @@ struct SpotifyFolderScreen: View {
                     SpotifyLibraryEntryRow(entry: entry)
                 }
             }
+            if loader.value?.isEmpty == true && !loader.isLoading {
+                Text(L("spotify_folder_empty"))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(24)
+                    .listRowSeparatorHiddenCompat()
+            }
             if case .failed(let message) = loader.state {
                 LoadStatusRow(isLoading: false, error: message, retry: { load(force: true) })
             } else if loader.isLoading {

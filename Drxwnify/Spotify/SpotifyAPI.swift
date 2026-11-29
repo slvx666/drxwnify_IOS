@@ -321,15 +321,16 @@ final class SpotifyAPI {
             let typeName = wrapper.str("__typename") ?? ""
             let data = wrapper.obj("data")
             let uri = wrapper.str("_uri") ?? data?.str("uri") ?? ""
-            return parseLibraryEntry(typeName: typeName, uri: uri, data: data,
+            return parseLibraryEntry(typeName: typeName, uri: uri, wrapper: wrapper,
                                      pinned: item.bool("pinned") ?? false,
                                      addedAt: item.obj("addedAt")?.str("isoString"))
         }
         return SpotifyPaging(items: entries, total: library.int("totalCount") ?? 0, limit: limit, offset: offset)
     }
 
-    private func parseLibraryEntry(typeName: String, uri: String, data: JSONObject?, pinned: Bool, addedAt: String?) -> SpotifyLibraryEntry? {
+    private func parseLibraryEntry(typeName: String, uri: String, wrapper: JSONObject, pinned: Bool, addedAt: String?) -> SpotifyLibraryEntry? {
         let id = uri.substringAfterLast(":")
+        let data = wrapper.obj("data")
         func has(_ s: String) -> Bool { typeName.range(of: s, options: .caseInsensitive) != nil }
 
         if uri.contains(":collection") && (has("Pseudo") || uri.hasSuffix("collection")) {
@@ -338,9 +339,7 @@ final class SpotifyAPI {
                                        pinned: pinned, addedAt: addedAt, totalCount: data?.int("count") ?? 0)
         }
         if has("Folder") {
-            guard let name = data?.str("name") else { return nil }
-            return SpotifyLibraryEntry(kind: .folder, id: id, uri: uri, name: name, pinned: pinned, addedAt: addedAt,
-                                       totalCount: data?.int("playlistCount") ?? data?.int("totalLength") ?? 0)
+            return SpotifyLibraryEntry.folder(typeName: typeName, uri: uri, wrapper: wrapper, pinned: pinned, addedAt: addedAt)
         }
         if has("Playlist") {
             guard let data = data, data.str("__typename") == "Playlist" else { return nil }

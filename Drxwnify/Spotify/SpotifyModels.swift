@@ -138,6 +138,16 @@ struct SpotifyLibraryEntry: Codable, Hashable, Identifiable {
     var totalCount: Int = 0
     /// Год выпуска альбома (сортировка и фильтр по году, Android 2.3.0); nil — неизвестен, дочитывается по альбому.
     var year: Int? = nil
+
+    static func folder(typeName: String, uri: String, wrapper: JSONObject, pinned: Bool, addedAt: String?) -> SpotifyLibraryEntry? {
+        guard typeName.range(of: "Folder", options: .caseInsensitive) != nil else { return nil }
+        let data = wrapper.obj("data")
+        guard let name = data?.str("name") ?? wrapper.str("name") else { return nil }
+        let total = data?.int("playlistCount") ?? data?.int("totalLength") ?? data?.int("numberOfItems")
+            ?? wrapper.int("totalLength") ?? wrapper.int("numberOfItems") ?? 0
+        return SpotifyLibraryEntry(kind: .folder, id: uri.substringAfterLast(":"), uri: uri, name: name,
+                                   pinned: pinned, addedAt: addedAt, totalCount: total)
+    }
 }
 
 struct SpotifyUser: Codable, Hashable {
