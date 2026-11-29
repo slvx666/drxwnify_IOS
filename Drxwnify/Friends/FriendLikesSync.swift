@@ -23,7 +23,7 @@ final class FriendLikesSync: ObservableObject {
     func follow(pubkey: String, title: String, likes: FriendsHub.SharedLikes, db: AppDatabase) {
         guard followed[pubkey] == nil else { return }
 
-        let playlistId = UUID().uuidString
+        let playlistId = LibraryStore.newPlaylistId()
         let now = Int64(Date().timeIntervalSince1970 * 1000)
 
         Task {
@@ -31,23 +31,18 @@ final class FriendLikesSync: ObservableObject {
                 try await db.pool.write { database in
                     try database.execute(
                         sql: """
-                        INSERT INTO playlist (id, name, createdAt, lastUpdateTime, isEditable, bookmarkedAt)
-                        VALUES (?, ?, ?, ?, 1, ?)
+                        INSERT INTO playlist (id, name, createdAt, lastUpdateTime, isEditable, bookmarkedAt, isLocal, isAutoSync)
+                        VALUES (?, ?, ?, ?, 1, ?, 0, 0)
                         """,
                         arguments: [playlistId, title, now, now, now]
                     )
 
                     var pos = 0
+                    var seen = Set<String>()
                     for trackRef in likes.tracks {
                         let track = trackRef.track
-                        // Ensure song exists in database
-                        try database.execute(
-                            sql: """
-                            INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl)
-                            VALUES (?, ?, ?, ?)
-                            """,
-                            arguments: [track.id, track.title, track.durationMs / 1000, track.artworkUrl]
-                        )
+                        guard seen.insert(track.id).inserted else { continue }
+                        try SongStore.ensure(database, track)
 
                         try database.execute(
                             sql: """
@@ -95,15 +90,11 @@ final class FriendLikesSync: ObservableObject {
                     )
 
                     var pos = 0
+                    var seen = Set<String>()
                     for trackRef in likes.tracks {
                         let track = trackRef.track
-                        try database.execute(
-                            sql: """
-                            INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl)
-                            VALUES (?, ?, ?, ?)
-                            """,
-                            arguments: [track.id, track.title, track.durationMs / 1000, track.artworkUrl]
-                        )
+                        guard seen.insert(track.id).inserted else { continue }
+                        try SongStore.ensure(database, track)
 
                         try database.execute(
                             sql: """

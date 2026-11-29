@@ -403,7 +403,7 @@ final class LibraryStore: ObservableObject {
     }
 
     /// Идентификатор своего плейлиста — как `PlaylistEntity.generatePlaylistId()` на Android: `LP` + 8 случайных символов.
-    private static func newPlaylistId() -> String {
+    static func newPlaylistId() -> String {
         let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         return "LP" + String((0..<8).map { _ in alphabet.randomElement()! })
     }

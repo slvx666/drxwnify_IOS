@@ -33,22 +33,30 @@ struct FriendLikesScreen: View {
                     Text(title)
                         .font(.headline.weight(.bold))
                         .multilineTextAlignment(.center)
-                    Text(LPlural("n_song", tracks.count))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-
-                    Button(action: toggleFollow) {
-                        Label(
-                            isFollowed ? L("ios_unfollow_playlist") : L("ios_follow_playlist"),
-                            systemImage: isFollowed ? "checkmark.circle.fill" : "plus.circle"
-                        )
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(Color.accentColor.opacity(isFollowed ? 0.2 : 0.9)))
-                        .foregroundColor(isFollowed ? .accentColor : .white)
+                    if let likes, likes.total > tracks.count {
+                        Text(L("friend_likes_shown", tracks.count, likes.total))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else {
+                        Text(LPlural("n_song", tracks.count))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
-                    .buttonStyle(PlainButtonStyle())
+
+                    if likes != nil, !tracks.isEmpty {
+                        Button(action: toggleFollow) {
+                            Label(
+                                isFollowed ? L("ios_unfollow_playlist") : L("ios_follow_playlist"),
+                                systemImage: isFollowed ? "checkmark.circle.fill" : "plus.circle"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Color.accentColor.opacity(isFollowed ? 0.2 : 0.9)))
+                            .foregroundColor(isFollowed ? .accentColor : .white)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
@@ -61,7 +69,7 @@ struct FriendLikesScreen: View {
                     TrackRow(track: track, context: tracks, index: i, queueTitle: title)
                 }
             } else {
-                Text(L("empty_queue"))
+                Text(L("friend_likes_none"))
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .listRowBackground(Color.clear)
@@ -72,6 +80,8 @@ struct FriendLikesScreen: View {
         .listStyle(PlainListStyle())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { friends.startLive() }
+        .onDisappear { friends.stopLive() }
     }
 
     private func toggleFollow() {
