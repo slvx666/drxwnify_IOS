@@ -83,26 +83,29 @@ struct RecognitionScreen: View {
 
     private func listeningView(amplitude: Float) -> some View {
         VStack(spacing: 24) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.15))
-                    .frame(width: 160 + CGFloat(amplitude) * 80, height: 160 + CGFloat(amplitude) * 80)
-                    .animation(.easeInOut(duration: 0.15), value: amplitude)
+            Button(action: { service.reset() }) {
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.15))
+                        .frame(width: 160 + CGFloat(amplitude) * 80, height: 160 + CGFloat(amplitude) * 80)
+                        .animation(.easeInOut(duration: 0.15), value: amplitude)
 
-                Circle()
-                    .fill(Color.accentColor.opacity(0.3))
-                    .frame(width: 120 + CGFloat(amplitude) * 40, height: 120 + CGFloat(amplitude) * 40)
-                    .animation(.easeInOut(duration: 0.15), value: amplitude)
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.3))
+                        .frame(width: 120 + CGFloat(amplitude) * 40, height: 120 + CGFloat(amplitude) * 40)
+                        .animation(.easeInOut(duration: 0.15), value: amplitude)
 
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 90, height: 90)
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 90, height: 90)
 
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 44))
-                    .foregroundColor(.white)
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 44))
+                        .foregroundColor(.white)
+                }
+                .frame(height: 240)
             }
-            .frame(height: 240)
+            .buttonStyle(PlainButtonStyle())
 
             Text(L("recognition_listening"))
                 .font(.title3.weight(.semibold))
@@ -111,6 +114,9 @@ struct RecognitionScreen: View {
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
+
+            Button(L("cancel"), role: .cancel) { service.reset() }
+                .buttonStyle(.bordered)
         }
     }
 
@@ -163,11 +169,20 @@ struct RecognitionScreen: View {
                     }
 
                     Button(action: { service.reset(); service.startRecognition(database: env.database) }) {
-                        Image(systemName: "arrow.clockwise")
+                        Label(L("re_listen"), systemImage: "mic.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Capsule().fill(Color.secondary.opacity(0.2)))
+                    }
+
+                    Button(action: { service.reset() }) {
+                        Image(systemName: "xmark")
                             .font(.headline)
                             .padding(12)
                             .background(Circle().fill(Color.secondary.opacity(0.2)))
                     }
+                    .accessibility(label: Text(L("close")))
                 }
                 .padding(.top, 10)
             }
@@ -252,10 +267,16 @@ struct RecognitionHistoryItem: Identifiable {
 }
 
 struct RecognitionHistorySheet: View {
+    private enum Confirmation {
+        case clear
+        case delete(RecognitionHistoryItem)
+    }
+
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var player: PlayerController
     @Environment(\.presentationMode) private var presentation
     @State private var items: [RecognitionHistoryItem] = []
+    @State private var confirmation: Confirmation?
 
     var body: some View {
         NavigationView {
@@ -287,7 +308,7 @@ struct RecognitionHistorySheet: View {
                         }
                         .buttonStyle(PlainButtonStyle())
                     }
-                    .onDelete(perform: deleteItems)
+                    .onDelete(perform: requestDelete)
                 }
             }
             .listStyle(PlainListStyle())
@@ -295,9 +316,30 @@ struct RecognitionHistorySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(
                 leading: Button(L("close")) { presentation.wrappedValue.dismiss() },
-                trailing: items.isEmpty ? nil : Button(L("clear_all")) { clearHistory() }
+                trailing: items.isEmpty ? nil : Button(L("clear_all")) { confirmation = .clear }
             )
             .onAppear { loadHistory() }
+            .confirmationDialog(
+                confirmationTitle,
+                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+                titleVisibility: .visible
+            ) {
+                if let confirmation = confirmation {
+                    switch confirmation {
+                    case .clear:
+                        Button(L("clear"), role: .destructive) {
+                            clearHistory()
+                            self.confirmation = nil
+                        }
+                    case .delete(let item):
+                        Button(L("ios_delete"), role: .destructive) {
+                            delete(item)
+                            self.confirmation = nil
+                        }
+                    }
+                }
+                Button(L("cancel"), role: .cancel) { confirmation = nil }
+            }
         }
     }
 
@@ -326,14 +368,26 @@ struct RecognitionHistorySheet: View {
         }
     }
 
-    private func deleteItems(at offsets: IndexSet) {
-        let toDelete = offsets.map { items[$0].id }
-        items.remove(atOffsets: offsets)
+    private var confirmationTitle: String {
+        switch confirmation {
+        case .clear:
+            return L("clear_recognition_history")
+        case .delete:
+            return L("delete_from_history")
+        case nil:
+            return ""
+        }
+    }
+
+    private func requestDelete(at offsets: IndexSet) {
+        if let index = offsets.first { confirmation = .delete(items[index]) }
+    }
+
+    private func delete(_ item: RecognitionHistoryItem) {
+        items.removeAll { $0.id == item.id }
         Task {
             try? await env.database.pool.write { db in
-                for id in toDelete {
-                    try db.execute(sql: "DELETE FROM recognition_history WHERE id = ?", arguments: [id])
-                }
+                try db.execute(sql: "DELETE FROM recognition_history WHERE id = ?", arguments: [item.id])
             }
         }
     }
