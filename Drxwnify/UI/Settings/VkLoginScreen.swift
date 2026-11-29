@@ -77,6 +77,7 @@ struct VkLoginScreen: View {
             }
         }}
         .themedList()
+        .listStyle(InsetGroupedListStyle())
         .navigationTitle(L("vk_login"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPage) {

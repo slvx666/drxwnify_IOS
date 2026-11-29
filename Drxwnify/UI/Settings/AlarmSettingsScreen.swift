@@ -235,6 +235,7 @@ struct AddAlarmSheet: View {
                 }
             }}
             .themedList()
+            .listStyle(InsetGroupedListStyle())
             .navigationTitle(L("alarm_add"))
             .navigationBarItems(
                 leading: Button(L("cancel")) { presentationMode.wrappedValue.dismiss() },

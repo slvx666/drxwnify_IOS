@@ -286,7 +286,7 @@ struct AccountTransferScreen: View {
                     }
                 }
             }
-            .listStyle(PlainListStyle())
+            .listStyle(InsetGroupedListStyle())
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
             .autocapitalization(.none)
             .disableAutocorrection(true)
