@@ -40,8 +40,9 @@ final class LocalLikes {
             var twin = track
             twin.id = remoteId
             twin.catalogId = target
-            try? database.pool.write { db in
-                try SongStore.ensure(db, twin)
+            let savedTwin = twin
+            try? await database.pool.write { db in
+                try SongStore.ensure(db, savedTwin)
                 try db.execute(sql: "UPDATE song SET liked = 1, likedDate = ? WHERE id IN (?, ?)", arguments: [SongStore.nowMs(), track.id, remoteId])
             }
             lock.withLockedValue { entries[track.id] = Entry(twin: target, searchedAt: now, main: main.rawValue) }

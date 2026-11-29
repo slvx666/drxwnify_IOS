@@ -56,7 +56,7 @@ final class LikeManager: ObservableObject {
         for row in rows {
             let id: String = row["id"]
             let catalogId = FallbackIds.catalogId(of: id) ?? (id.hasPrefix("spotify:") ? String(id.dropFirst(8)) : nil)
-            let names = (row["artistNames"] as String? ?? "").components(separatedBy: Character(UnicodeScalar(31)))
+            let names = (row["artistNames"] as String? ?? "").components(separatedBy: "\u{1F}")
             loaded[id] = Track(id: id, catalogId: catalogId, title: row["title"],
                                artists: names.filter { !$0.isEmpty }.map { Track.Artist(id: nil, name: $0) },
                                albumId: nil, albumName: nil, durationMs: (row["duration"] as Int? ?? 0) * 1000,

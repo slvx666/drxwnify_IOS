@@ -11,6 +11,7 @@ enum CatalogSource: String, CaseIterable, Identifiable {
         case .SPOTIFY: return "Spotify"
         case .YANDEX: return L("yandex_music")
         case .VK: return L("vk_music_name")
+        case .YOUTUBE: return "YouTube Music"
         }
     }
 
@@ -21,7 +22,7 @@ enum CatalogSource: String, CaseIterable, Identifiable {
         case .YANDEX: return L("yandex_tab_short")
         case .VK: return "VK"
         case .YOUTUBE: return "YT"
-        case .YOUTUBE: return "YouTube Music"
+
         }
     }
 
