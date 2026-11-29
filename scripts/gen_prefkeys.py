@@ -28,7 +28,7 @@ EXTRA = [
     ('spotify_followed_artists_json', 'string'), ('spotify_followed_artists_ts', 'long'),
     ('spotify_related_artist_names_json', 'string'), ('spotify_related_artist_names_ts', 'long'),
     ('spotify_cached_playlists_json', 'string'), ('spotify_library_grid', 'boolean'),
-    ('reviews_sort', 'string'), ('reviews_desc', 'boolean'),
+    ('reviews_sort', 'string'), ('reviews_desc', 'boolean'), ('showWrappedCard', 'boolean'),
     ('remoteConfigUrl', 'string'), ('remoteConfigCache', 'string'),
     ('spotify_gql_hashes_json', 'string'), ('spotify_gql_hashes_last_fetch', 'long'),
 ]

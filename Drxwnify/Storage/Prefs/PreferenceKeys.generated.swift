@@ -623,6 +623,8 @@ enum PK {
     /// (extra)
     static let reviewsDesc = PrefKey<Bool>("reviews_desc", .bool)
     /// (extra)
+    static let showWrappedCard = PrefKey<Bool>("showWrappedCard", .bool)
+    /// (extra)
     static let remoteConfigUrl = PrefKey<String>("remoteConfigUrl", .string)
     /// (extra)
     static let remoteConfigCache = PrefKey<String>("remoteConfigCache", .string)
@@ -943,6 +945,7 @@ enum PK {
         "spotify_library_grid": .bool,
         "reviews_sort": .string,
         "reviews_desc": .bool,
+        "showWrappedCard": .bool,
         "remoteConfigUrl": .string,
         "remoteConfigCache": .string,
         "spotify_gql_hashes_json": .string,

@@ -129,7 +129,7 @@ struct DonateScreen: View {
             }
             .padding(24)
         }
-        .background(ThemeBackground())
+        .background(AppTheme.rowBackground.ignoresSafeArea())
         .navigationTitle(L("donate_title"))
         .navigationBarTitleDisplayMode(.inline)
     }
