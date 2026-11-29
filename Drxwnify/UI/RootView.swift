@@ -372,7 +372,7 @@ struct LinkedTrackScreen: View {
         List {
             if let t = loader.value {
                 SpotifyHeader(imageUrl: t.artworkUrl, title: t.title, subtitle: t.artistNames, detail: t.albumName)
-                PlayShuffleRow(tracks: [t], queueTitle: t.title)
+                TrackPlayShuffleRow(tracks: [t], queueTitle: t.title)
                 TrackRow(track: t, queueTitle: t.title)
             } else if case .failed(let message) = loader.state {
                 LoadStatusRow(isLoading: false, error: message, retry: { load(force: true) })

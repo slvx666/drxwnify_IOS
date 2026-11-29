@@ -185,8 +185,8 @@ final class SoulseekProvider: AudioProvider {
         }
         candidates.sort { left, right in
             func score(_ item: (pick: Pick, response: SlskProtocol.SearchResponse)) -> Int {
-                var value = (item.response.freeSlot ? 1000 : 0) - min(item.response.queueLength, 50) * 10
-                value += item.pick.ext == "flac" ? 300 : min(item.pick.bitrate ?? 0, 320)
+                var value = (item.response.freeSlot ? 1000 : 0) - min(Int(item.response.queueLength), 50) * 10
+                value += item.pick.ext == "flac" ? 300 : min(Int(item.pick.bitrate ?? 0), 320)
                 return value
             }
             return score(left) > score(right)
