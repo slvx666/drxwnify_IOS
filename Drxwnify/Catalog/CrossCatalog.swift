@@ -38,15 +38,16 @@ enum CrossCatalog {
     }
 
     /// Id трека для лайка в аккаунте `target`: свой — как есть, чужой — тот же трек в каталоге `target`, nil — нет.
-    static func trackFor(_ target: CatalogSource, track: Track, api: SpotifyAPI, liked: Bool = false) async -> String? {
-        guard let id = track.catalogId, !id.isEmpty else { return nil }
-        if CatalogSource.of(id) == target { return id }
+    static func trackFor(_ target: CatalogSource, track: Track, api: SpotifyAPI, liked: Bool = false, retryMissing: Bool = false) async -> String? {
+        let sourceId = track.catalogId ?? track.id
+        guard !sourceId.isEmpty else { return nil }
+        if let catalogId = track.catalogId, CatalogSource.of(catalogId) == target { return catalogId }
         guard MainAccount.shared.isLinked(target) else { return nil }
-        let key = "t:\(target.rawValue):\(id)"
-        if let known = defaults.string(forKey: key) {
+        let key = "t:\(target.rawValue):\(sourceId)"
+        if let known = defaults.string(forKey: key), !(retryMissing && known.isEmpty) {
             let match = known.isEmpty ? nil : known
             if target == MainAccount.shared.main && liked {
-                setMissing("t:\(id)", missing: match == nil)
+                setMissing("t:\(sourceId)", missing: match == nil)
             }
             return match
         }
@@ -61,7 +62,7 @@ enum CrossCatalog {
         let match = ranked.first?.id
         defaults.set(match ?? none, forKey: key)
         if target == MainAccount.shared.main && liked {
-            setMissing("t:\(id)", missing: match == nil)
+            setMissing("t:\(sourceId)", missing: match == nil)
         }
         return match
     }

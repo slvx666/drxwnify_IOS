@@ -24,6 +24,9 @@ final class LikeManager: ObservableObject {
         NotificationCenter.default.publisher(for: .mainAccountChanged).sink { [weak self] _ in
             DispatchQueue.main.async { self?.reload() }
         }.store(in: &bag)
+        NotificationCenter.default.publisher(for: .localLikesChanged).sink { [weak self] _ in
+            DispatchQueue.main.async { self?.reload() }
+        }.store(in: &bag)
     }
 
     private func syncs(_ catalogId: String) -> Bool {
@@ -84,7 +87,10 @@ final class LikeManager: ObservableObject {
     }
 
     func set(_ track: Track, liked value: Bool) {
-        let affected = value ? [track] : ([track] + versions(of: track))
+        var affected = value ? [track] : ([track] + versions(of: track))
+        if !value, let twin = LocalLikes.twin(of: track.id), let remote = tracks[FallbackIds.of(twin)] {
+            affected.append(remote)
+        }
         if value {
             tracks[track.id] = track
             liked.insert(track.id)
@@ -108,6 +114,16 @@ final class LikeManager: ObservableObject {
         }
         guard let main = MainAccount.shared.main, MainAccount.shared.isLinked(main) else { return }
         let api = spotify
+        if track.catalogId == nil {
+            Task {
+                if value {
+                    await LocalLikes.resolve(track, main: main, api: api, database: database)
+                } else if let twin = LocalLikes.twin(of: track.id) {
+                    try? await api.removeTrack(twin)
+                }
+            }
+            return
+        }
         Task {
             for item in affected {
                 guard let target = await CrossCatalog.trackFor(main, track: item, api: api, liked: value) else { continue }
