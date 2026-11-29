@@ -130,7 +130,7 @@ struct RootView: View {
     }
 
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
-    /// `album:<id>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
+    /// `track:<id>`, `album:<id>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
     /// `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`, `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`,
     /// `friendlikes:<pubkey>`.
     private func runDebugScreen() {
@@ -161,6 +161,7 @@ struct RootView: View {
             case "player": showPlayer = true
             case "resume": player.resume()
             case "pause": player.pause()
+            case "track": env.linkTarget = AppLinks.Target(kind: .track, id: arg, title: nil, by: nil)
             case "album": env.linkTarget = AppLinks.Target(kind: .album, id: arg, title: nil, by: nil)
             case "artist": env.linkTarget = AppLinks.Target(kind: .artist, id: arg, title: nil, by: nil)
             case "playlist": env.linkTarget = AppLinks.Target(kind: .playlist, id: arg, title: nil, by: nil)
@@ -348,14 +349,14 @@ struct LinkTargetScreen: View {
 struct LinkedTrackScreen: View {
     let target: AppLinks.Target
     @EnvironmentObject private var env: AppEnvironment
-    @StateObject private var loader = Loader<SpotifyTrack>()
+    @StateObject private var loader = Loader<Track>()
 
     var body: some View {
         List {
             if let t = loader.value {
-                SpotifyHeader(imageUrl: t.album?.images.best(minWidth: 300), title: t.name, subtitle: t.artistNames, detail: t.album?.name)
-                PlayShuffleRow(tracks: [t], queueTitle: t.name)
-                SpotifyTrackRow(track: t, queueTitle: t.name)
+                SpotifyHeader(imageUrl: t.artworkUrl, title: t.title, subtitle: t.artistNames, detail: t.albumName)
+                PlayShuffleRow(tracks: [t], queueTitle: t.title)
+                TrackRow(track: t, queueTitle: t.title)
             } else if case .failed(let message) = loader.state {
                 LoadStatusRow(isLoading: false, error: message, retry: { load(force: true) })
             } else {
@@ -371,7 +372,30 @@ struct LinkedTrackScreen: View {
     private func load(force: Bool) {
         let api = env.spotify
         let id = target.id
-        loader.load(force: force) { try await api.track(id) }
+        loader.load(force: force) {
+            if id.hasPrefix(AppLinks.youtubePrefix) {
+                return try await Self.youTubeTrack(String(id.dropFirst(AppLinks.youtubePrefix.count)))
+            }
+            return Track(try await api.track(id))
+        }
+    }
+
+    private static func youTubeTrack(_ videoId: String) async throws -> Track {
+        var components = URLComponents(string: "https://www.youtube.com/oembed")
+        components?.queryItems = [
+            URLQueryItem(name: "url", value: "https://www.youtube.com/watch?v=" + videoId),
+            URLQueryItem(name: "format", value: "json"),
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        let response = try await HTTP.get(url, timeout: 10)
+        guard response.isSuccess, let object = JSON.object(response.data),
+              let title = object.str("title"), !title.isEmpty else { throw URLError(.badServerResponse) }
+        let author = (object.str("author_name") ?? "").replacingOccurrences(of: " - Topic", with: "")
+        let catalogId = YouTubeProvider.catalogPrefix + videoId
+        return Track(id: FallbackIds.of(catalogId), catalogId: catalogId, title: title,
+                     artists: author.isEmpty ? [] : [Track.Artist(id: nil, name: author)],
+                     albumId: nil, albumName: nil, durationMs: 0,
+                     artworkUrl: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg")
     }
 }
 

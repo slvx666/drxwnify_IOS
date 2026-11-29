@@ -117,7 +117,7 @@
   После каждого действия смотреть `ios/out/compare/ios-now.png`. Владелец может сам трогать телефон —
   **перед каждым нажатием свежий скриншот**.
 - Экраны `DRX_SCREEN` — `RootView.runDebugScreen` (`home|search|library|player|settings|integrations|together|stats|history|concerts|newreleases|recognition|recognitionhistory|cache|localfiles|import|soundcloudimport|alarm|youtube|sponsorblock|sources|spectrum`,
-  `search:<запрос>`, `library:<фильтр>`, `album:<id>`, `artist:<id>`, `playlist:<id>`, `friendlikes:<pubkey>`). **Каждый новый экран добавлять туда**
+  `search:<запрос>`, `library:<фильтр>`, `track:<id>`, `album:<id>`, `artist:<id>`, `playlist:<id>`, `friendlikes:<pubkey>`). **Каждый новый экран добавлять туда**
   и в `SCREENS` в `devices.py` (пара «маршрут Android → DRX_SCREEN»), иначе его не проверить без нажатий.
 - Установка сборки: `powershell -ExecutionPolicy Bypass -File ios\scripts\install.ps1` (подпись `D:\tools\plume\plumesign.exe`,
   сам закрывает приложение перед установкой — иначе установка молча висит). Подпись живёт 7 дней.

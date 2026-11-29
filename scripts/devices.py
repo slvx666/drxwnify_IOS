@@ -6,7 +6,7 @@
   python ios/scripts/devices.py shot                    screenshot both as they are now (compare without opening)
   python ios/scripts/devices.py ios|android shot|buttons|tap X Y|swipe X1 Y1 X2 Y2|type TEXT|back|home|open <screen>
   python ios/scripts/devices.py wda start|stop|status   WebDriverAgent on the iPhone (needed for ios tap/swipe/buttons)
-  python ios/scripts/devices.py wda install             re-sign on the laptop (every 7 days) and install
+  python ios/scripts/devices.py wda install             re-sign locally (every 7 days) and install
 
 Coordinates are pixels of that device's screenshot. How it is set up: ios/DEVICES.md
 """
@@ -40,6 +40,7 @@ SCREENS = {
     'integrations': ('settings/integrations', 'integrations'),
     'together': ('settings/integrations/listen_together', 'together'),
     'queue': (None, 'queue'),
+    'track': (None, 'track:yt:GhtgegX7xac'),
     'stats': ('stats', 'stats'),
     'history': ('history', 'history'),
     'concerts': ('concerts', 'concerts'),
