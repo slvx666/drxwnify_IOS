@@ -116,6 +116,53 @@ enum ServiceStats {
         return stats
     }
 
+    static func cachedVk() -> YandexStats? { read("vk1") }
+
+    static func vk(api: SpotifyAPI, force: Bool = false) async throws -> YandexStats {
+        if !force, let saved = cachedVk(), Date().timeIntervalSince(saved.at) < day { return saved }
+        guard let catalog = api.vkCatalog else { throw VkProvider.ApiError(code: 401, message: "VK") }
+        let audio = try await catalog.myTracks(force: force)
+        guard !audio.isEmpty else { throw VkProvider.ApiError(code: 404, message: "VK library is empty") }
+        let tracks = audio.map(VkCatalog.trackOf)
+        let cal = Calendar.current
+        var byMonth: [String: Int] = [:]
+        for item in audio where item.addedAt > 0 {
+            let parts = cal.dateComponents([.year, .month], from: Date(timeIntervalSince1970: TimeInterval(item.addedAt)))
+            let key = String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+            byMonth[key, default: 0] += 1
+        }
+        var months: [YandexStats.Month] = []
+        for back in (0..<12).reversed() {
+            guard let date = cal.date(byAdding: .month, value: -back, to: Date()) else { continue }
+            let parts = cal.dateComponents([.year, .month], from: date)
+            let key = String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+            months.append(.init(key: key, count: byMonth[key] ?? 0))
+        }
+        let grouped = Dictionary(grouping: Array(audio.enumerated()), by: {
+            $0.element.artistRefs.first?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? $0.element.artist
+        })
+        let top = grouped.filter { !$0.key.isEmpty }.sorted { $0.value.count > $1.value.count }.prefix(15)
+        var artists: [Artist] = []
+        for (name, entries) in top {
+            let first = entries[0].element
+            let id = first.artistRefs.first?.id.map(VkIds.artist) ?? ""
+            let track = tracks[entries[0].offset]
+            var image = track.album?.images.best(minWidth: 300)
+            if !id.isEmpty, let page = try? await catalog.artist(id) {
+                image = page.images.best(minWidth: 300) ?? image
+            }
+            artists.append(Artist(id: id, name: name, image: image, count: entries.count))
+        }
+        let names = Set(artists.map { $0.name })
+        let ranked = tracks.sorted { a, b in
+            let x = names.contains(a.artists.first?.name ?? ""), y = names.contains(b.artists.first?.name ?? "")
+            return x && !y
+        }
+        let stats = YandexStats(at: Date(), total: tracks.count, months: months, artists: artists, tracks: Array(ranked.prefix(60)))
+        write("vk1", stats)
+        return stats
+    }
+
     /// «нояб.» для подписи столбика.
     static func monthLabel(_ key: String, full: Bool = false) -> String {
         let f = DateFormatter()

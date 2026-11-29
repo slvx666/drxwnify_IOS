@@ -41,6 +41,7 @@ final class VkProvider: AudioProvider {
         var artistRefs: [ArtistRef] = []
         /// Альбом трека (только у официальных релизов).
         var album: AlbumRef?
+        var addedAt: Int = 0
 
         /// «owner_audio» — тот же трек при любом access key.
         var baseId: String { fullId.split(separator: "_").prefix(2).joined(separator: "_") }
@@ -182,7 +183,7 @@ final class VkProvider: AudioProvider {
                      durationSec: o.int("duration") ?? 0,
                      url: o.str("url").flatMap { $0.isEmpty ? nil : Self.toMp3Url($0) },
                      thumb: (thumb?.isEmpty == false) ? thumb : nil,
-                     artistRefs: refs, album: album)
+                     artistRefs: refs, album: album, addedAt: o.int("date") ?? 0)
     }
 
     private func fetch(_ text: String, count: Int) async throws -> [Audio] {

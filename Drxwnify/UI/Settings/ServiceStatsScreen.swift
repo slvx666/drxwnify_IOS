@@ -42,7 +42,7 @@ struct ServiceStatsScreen: View {
             if loading { LoadStatusRow(isLoading: true, error: nil, retry: {}) }
             if let e = error { LoadStatusRow(isLoading: false, error: e, retry: { load(force: true) }) }
             if source == .SPOTIFY, let t = tops { spotify(t) }
-            if source == .YANDEX, let y = yandex { yandexView(y) }
+            if (source == .YANDEX || source == .VK), let y = yandex { yandexView(y) }
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }}
         .themedList()
@@ -84,7 +84,7 @@ struct ServiceStatsScreen: View {
 
     @ViewBuilder private func yandexView(_ y: ServiceStats.YandexStats) -> some View {
         Section {
-            Text(L("stats_yandex_total", y.total)).font(.headline)
+            Text(L(source == .VK ? "stats_vk_total" : "stats_yandex_total", y.total)).font(.headline)
         }
         watchButton { StoryBuilder.yandex(y) }
         Section(header: Text(L("stats_likes_by_month"))) {
@@ -104,8 +104,12 @@ struct ServiceStatsScreen: View {
         }
         Section(header: Text(L("stats_liked_artists"))) {
             ForEach(Array(y.artists.prefix(20).enumerated()), id: \.offset) { i, a in
-                NavigationLink(destination: SpotifyArtistScreen(artistId: a.id, name: a.name)) {
+                if a.id.isEmpty {
                     rank(i + 1, a.image, a.name, L("story_in_likes", a.count), circle: true)
+                } else {
+                    NavigationLink(destination: SpotifyArtistScreen(artistId: a.id, name: a.name)) {
+                        rank(i + 1, a.image, a.name, L("story_in_likes", a.count), circle: true)
+                    }
                 }
             }
         }
@@ -129,7 +133,7 @@ struct ServiceStatsScreen: View {
             tops = ServiceStats.cachedSpotify(r)
             loading = tops == nil
         } else {
-            yandex = ServiceStats.cachedYandex()
+            yandex = source == .VK ? ServiceStats.cachedVk() : ServiceStats.cachedYandex()
             loading = yandex == nil
         }
         let src = source
@@ -139,7 +143,7 @@ struct ServiceStatsScreen: View {
                     let t = try await ServiceStats.spotify(r, api: api, force: force)
                     await MainActor.run { if range == r { tops = t }; loading = false }
                 } else {
-                    let y = try await ServiceStats.yandex(api: api, force: force)
+                    let y = try await (src == .VK ? ServiceStats.vk(api: api, force: force) : ServiceStats.yandex(api: api, force: force))
                     await MainActor.run { yandex = y; loading = false }
                 }
             } catch {
