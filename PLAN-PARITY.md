@@ -315,7 +315,7 @@
 - [x] Поиск `.searchable` во всех местах из 4.2.
 - [x] Меню «⋯» (трек, альбом, плейлист, артист, очередь) — системные `Menu`/`contextMenu` с подменю; **ни одного пункта
       Android не потерять** (сверить списком с FEATURES раздел 2).
-- [ ] Листы с detents, `confirmationDialog`, `swipeActions`, `refreshable`, выделение через `List(selection:)`.
+- [x] Листы с detents, `confirmationDialog`, `swipeActions`, `refreshable`, выделение через `List(selection:)`.
 - [ ] Все экраны настроек — `insetGrouped` с системными контролами.
 - [ ] iOS 26: `Tab` API, `tabBarMinimizeBehavior`, accessory по placement, без закраски под панелями, zoom-переход.
 - [ ] `sim.ps1`: параметр `-Device`; созданы Drx-SE и Drx-16e.
