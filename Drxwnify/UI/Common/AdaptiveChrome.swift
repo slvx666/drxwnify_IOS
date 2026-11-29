@@ -203,6 +203,21 @@ struct AdaptiveTabBarMinimize: ViewModifier {
     }
 }
 
+struct AdaptiveSearchable: ViewModifier {
+    @Binding var text: String
+    @Binding var isPresented: Bool
+    let prompt: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.searchable(text: $text, isPresented: $isPresented,
+                               placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+        } else {
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+        }
+    }
+}
+
 /// Единая обёртка темы для любого `.sheet`: тёмная схема + `ThemedRoot(theme: AppTheme.current)`.
 struct ThemedSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
@@ -213,6 +228,10 @@ struct ThemedSheetModifier: ViewModifier {
 }
 
 extension View {
+    func adaptiveSearchable(text: Binding<String>, isPresented: Binding<Bool>, prompt: String) -> some View {
+        modifier(AdaptiveSearchable(text: text, isPresented: isPresented, prompt: prompt))
+    }
+
     func adaptiveGlassCapsule(
         tint: Color? = nil,
         interactive: Bool = true,

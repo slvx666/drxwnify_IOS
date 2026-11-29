@@ -299,7 +299,7 @@ private struct HistoryContent: View {
             Color.clear.frame(height: 60).listRowBackground(Color.clear).listRowSeparatorHiddenCompat().miniPlayerInset()
         }
         .listStyle(PlainListStyle())
-        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
+        .adaptiveSearchable(text: $query, isPresented: $searching, prompt: L("search"))
         .autocapitalization(.none)
         .disableAutocorrection(true)
         .overlay(shuffleButton, alignment: .bottomTrailing)
