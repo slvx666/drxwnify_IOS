@@ -215,6 +215,22 @@ struct SpotifyArtistDiscography {
     var singles: [SpotifyAlbum] = []
     var compilations: [SpotifyAlbum] = []
     var latest: SpotifyAlbum?
+
+    var allReleases: [SpotifyAlbum] { albums + singles + compilations }
+
+    static func mergeReleases(_ overview: [SpotifyAlbum], _ rest: [SpotifyAlbum]) -> [SpotifyAlbum] {
+        var byId: [String: SpotifyAlbum] = [:]
+        for album in overview + rest where !album.id.isEmpty {
+            let score = (album.releaseDate == nil ? 0 : 2) + (album.images.isEmpty ? 0 : 1)
+            guard let current = byId[album.id] else {
+                byId[album.id] = album
+                continue
+            }
+            let currentScore = (current.releaseDate == nil ? 0 : 2) + (current.images.isEmpty ? 0 : 1)
+            if score > currentScore { byId[album.id] = album }
+        }
+        return byId.values.sorted { $0.releaseDate ?? "" > $1.releaseDate ?? "" }
+    }
 }
 
 struct SpotifyInternalToken {

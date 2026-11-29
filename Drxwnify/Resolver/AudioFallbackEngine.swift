@@ -187,6 +187,11 @@ final class AudioFallbackEngine {
         load(q.cacheKey).first { $0.match.confidence >= Self.manualConfidence }?.match
     }
 
+    func preferLocal(_ match: ProviderMatch, for query: AudioQuery) async {
+        save(query, matches: [match], selected: match)
+        await state.remember(query.cacheKey, [match])
+    }
+
     /// Ручной выбор версии: возвращается всегда, без срока.
     func selectManually(_ q: AudioQuery, _ m: ProviderMatch) async {
         var manual = m

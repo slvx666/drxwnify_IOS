@@ -64,4 +64,17 @@ func testSpotifyAlbums() {
 
     cache.pin(empty, as: "empty")
     expect(cache.any("empty") == nil, "пустой альбом не закрепляется")
+
+    var sparse = SpotifyAlbum()
+    sparse.id = "same"
+    sparse.releaseDate = "2020-01-01"
+    var rich = sparse
+    rich.images = [SpotifyImage(url: "cover")]
+    rich.name = "Complete"
+    var older = SpotifyAlbum()
+    older.id = "older"
+    older.releaseDate = "2010-01-01"
+    let merged = SpotifyArtistDiscography.mergeReleases([sparse, older], [rich])
+    expect(merged.map { $0.id } == ["same", "older"], "полная дискография объединяет REST и overview без повторов")
+    expect(merged.first?.name == "Complete", "у повторного релиза выбираются наиболее полные метаданные")
 }

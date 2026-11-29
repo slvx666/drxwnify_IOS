@@ -605,6 +605,33 @@ final class SpotifyAPI {
         )
     }
 
+    func artistReleases(_ artistId: String) async throws -> [SpotifyAlbum] {
+        if YtmCatalog.isYtm(artistId) || YandexIds.isYandex(artistId) || VkIds.isVk(artistId) {
+            return try await artistDiscography(artistId).allReleases
+        }
+        async let overviewResult = try? artistDiscography(artistId)
+        var rest: [SpotifyAlbum] = []
+        var offset = 0
+        while offset < 300 {
+            guard let data = try? await restGet("artists/\(artistId)/albums?include_groups=album,single,compilation&limit=50&offset=\(offset)", failFastOn429: true),
+                  let page = JSON.object(data) else { break }
+            let albums = page.objects("items").compactMap { item -> SpotifyAlbum? in
+                guard let id = item.str("id"), let name = item.str("name") else { return nil }
+                return SpotifyAlbum(id: id, name: name, albumType: item.str("album_type"),
+                                    artists: item.objects("artists").compactMap(parseSimpleArtist),
+                                    images: parseImages(item.arr("images")), releaseDate: item.str("release_date"),
+                                    totalTracks: item.int("total_tracks") ?? 0, uri: item.str("uri"))
+            }
+            rest.append(contentsOf: albums)
+            if albums.count < 50 { break }
+            offset += 50
+        }
+        let overview = await overviewResult?.allReleases ?? []
+        let merged = SpotifyArtistDiscography.mergeReleases(overview, rest)
+        if merged.isEmpty { throw SpotifyError(statusCode: 404, message: "No releases for artist \(artistId)") }
+        return merged
+    }
+
     /// Релизы других артистов с участием этого (Spotify «Appears On», `relatedContent.appearsOn`), с их артистами.
     func artistAppearsOn(_ artistId: String) async throws -> [SpotifyAlbum] {
         if YtmCatalog.isYtm(artistId) || YandexIds.isYandex(artistId) || VkIds.isVk(artistId) { return [] }

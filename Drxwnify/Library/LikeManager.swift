@@ -38,6 +38,7 @@ final class LikeManager: ObservableObject {
     }
 
     private func isFromMainAccount(_ track: Track) -> Bool {
+        if LocalLikeRules.isCandidate(track.id, catalogId: track.catalogId) { return true }
         guard let id = track.catalogId, let main = MainAccount.shared.main else { return true }
         return CatalogSource.of(id) == main
     }
@@ -114,7 +115,7 @@ final class LikeManager: ObservableObject {
         }
         guard let main = MainAccount.shared.main, MainAccount.shared.isLinked(main) else { return }
         let api = spotify
-        if track.catalogId == nil {
+        if LocalLikeRules.isCandidate(track.id, catalogId: track.catalogId) {
             Task {
                 if value {
                     await LocalLikes.resolve(track, main: main, api: api, database: database)

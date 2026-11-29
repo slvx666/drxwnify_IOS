@@ -79,6 +79,7 @@ final class AppEnvironment: ObservableObject {
         friends = FriendsHub(prefs: prefs, database: database)
         chats = ChatHub(friends: friends, prefs: prefs)
         downloads = DownloadManager(engine: audio, database: database, settings: prefs.settings)
+        LocalLikes.configure(api: spotify, database: database, audio: audio)
         let dl = downloads
         let lib = library
         player.localAudio = { track in

@@ -83,11 +83,8 @@ struct ArtistDiscographyScreen: View {
         error = nil
         Task {
             do {
-                let page = try await env.spotify.artistDiscography(artistId)
-                let all = page.albums + page.singles + page.compilations
-                var seen = Set<String>()
-                let unique = all.filter { seen.insert($0.id).inserted }
-                await MainActor.run { releases = unique }
+                let all = try await env.spotify.artistReleases(artistId)
+                await MainActor.run { releases = all }
             } catch {
                 await MainActor.run { self.error = error.localizedDescription }
             }

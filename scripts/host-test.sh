@@ -29,6 +29,7 @@ SOURCES=(
   Drxwnify/Spotify/SpotifyAuth.swift
   Drxwnify/Catalog/SongKey.swift
   Drxwnify/Catalog/LikedView.swift
+  Drxwnify/Catalog/LocalLikeRules.swift
   Drxwnify/Catalog/YtmCatalog.swift
   Drxwnify/Resolver/AudioModels.swift
   Drxwnify/Resolver/FuzzyTrackMatch.swift
