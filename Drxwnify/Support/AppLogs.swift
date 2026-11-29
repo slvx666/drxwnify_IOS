@@ -2,7 +2,7 @@ import Foundation
 import MetricKit
 import UIKit
 
-final class AppLogs: NSObject, MXMetricManagerDelegate {
+final class AppLogs: NSObject, MXMetricManagerSubscriber {
     static let shared = AppLogs()
 
     private let lock = NSLock()
