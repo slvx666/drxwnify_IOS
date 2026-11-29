@@ -23,6 +23,7 @@ struct PlayerScreen: View {
     @State private var showShare = false
     @State private var seekHint: Int?
     @State private var showVolumeBar = false
+    @State private var showArtists = false
 
     var body: some View {
         // Пункт 0б: обложка (или текст) занимает только оставшееся место, поэтому нижний ряд виден на любом экране,
@@ -68,6 +69,26 @@ struct PlayerScreen: View {
         }
         .background(EmptyView().sheet(isPresented: $showSources) {
             SourcePickerScreen().environmentObject(player).themedSheet()
+        })
+        .background(EmptyView().sheet(isPresented: $showArtists) {
+            List(player.current?.artists ?? [], id: \.self) { artist in
+                Button(action: { openArtist(artist) }) {
+                    HStack {
+                        Image(systemName: "person.circle.fill")
+                            .font(.largeTitle)
+                            .foregroundColor(.secondary)
+                        Text(artist.name)
+                        Spacer()
+                        if artist.id?.isEmpty == false { Image(systemName: "chevron.right").foregroundColor(.secondary) }
+                    }
+                }
+                .disabled(artist.id?.isEmpty != false)
+            }
+            .listStyle(InsetGroupedListStyle())
+            .listMiniPlayerSpace()
+            .navigationTitle(L("artists"))
+            .modifier(MediumSheet())
+            .modifier(ThemedRoot(theme: AppTheme.current))
         })
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
             ShareSheet(items: shareItems ?? [])
@@ -211,8 +232,18 @@ struct PlayerScreen: View {
     }
 
     private func openArtist() {
-        guard let a = player.current?.artists.first, let id = a.id, !id.isEmpty else { return }
-        open(AppLinks.Target(kind: .artist, id: id, title: a.name, by: nil))
+        guard let artists = player.current?.artists else { return }
+        if artists.count > 1, artists.contains(where: { $0.id?.isEmpty == false }) {
+            showArtists = true
+        } else if let artist = artists.first {
+            openArtist(artist)
+        }
+    }
+
+    private func openArtist(_ artist: Track.Artist) {
+        guard let id = artist.id, !id.isEmpty else { return }
+        showArtists = false
+        open(AppLinks.Target(kind: .artist, id: id, title: artist.name, by: nil))
     }
 
     private func loadPlays() {
