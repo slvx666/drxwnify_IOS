@@ -317,7 +317,13 @@ struct SpotifyArtistScreen: View {
                 actions(page)
                 stats(page)
                 if !page.top.isEmpty {
-                    sectionTitle(L("artist_top_tracks"))
+                    HStack {
+                        sectionTitle(L("artist_top_tracks"))
+                        Spacer()
+                        NavigationLink(destination: ArtistDiscographyScreen(artistId: page.artist.id, name: page.artist.name)) {
+                            Text(L("show_more")).font(.subheadline)
+                        }
+                    }
                     let shown = Array(page.top.prefix(10))
                     ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
                         SpotifyTrackRow(track: t, context: shown, index: i, queueTitle: page.artist.name,

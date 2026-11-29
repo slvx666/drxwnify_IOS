@@ -122,7 +122,7 @@ struct RootView: View {
     private var classicContent: some View { tabs }
 
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
-    /// `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
+    /// `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `discography:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
     /// `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`, `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`,
     /// `friendlikes:<pubkey>`.
     private func runDebugScreen() {
@@ -195,6 +195,9 @@ struct RootView: View {
         case "spectrum": SpectrumSheet(track: player.current ?? Track(
             id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
             albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
+        case let route where route.hasPrefix("discography:"):
+            let id = String(route.dropFirst("discography:".count))
+            ArtistDiscographyScreen(artistId: id, name: "")
         case let route where route.hasPrefix("localalbum:"):
             let id = String(route.dropFirst("localalbum:".count))
             let albums = env.library.albums()

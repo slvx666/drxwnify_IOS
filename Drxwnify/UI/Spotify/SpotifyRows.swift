@@ -175,10 +175,12 @@ struct PlayShuffleRow: View {
     var album: SpotifySimpleAlbum?
     /// Топ артиста: после него — его другие песни и похожие; «Перемешать» — все песни артиста без повторов (Android 2.2.5).
     var artistId: String?
+    var queueOrigin: PlayerController.Origin?
 
     @EnvironmentObject private var player: PlayerController
 
     private func origin(shuffle: Bool) -> PlayerController.Origin? {
+        if let queueOrigin = queueOrigin { return queueOrigin }
         if let id = artistId { return .artist(id, shuffleAll: shuffle) }
         return album != nil ? .album : nil
     }
