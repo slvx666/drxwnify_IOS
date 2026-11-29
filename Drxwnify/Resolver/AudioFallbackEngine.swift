@@ -230,8 +230,11 @@ final class AudioFallbackEngine {
             await state.remember(key, [manual.match])
             return [manual.match]
         }
-        if !forceRace, let sel = stored.first(where: { $0.selected }), Date().timeIntervalSince(sel.matchedAt) < Self.selectionTTL {
-            let sorted = ParallelAudioResolver.sorted(stored.map { $0.match }, order: order, mode: mode)
+        if !forceRace, let sel = stored.first(where: { $0.selected }),
+           mode != .QUALITY || Date().timeIntervalSince(sel.matchedAt) < Self.selectionTTL {
+            let sorted = mode == .QUALITY
+                ? ParallelAudioResolver.sorted(stored.map { $0.match }, order: order, mode: mode)
+                : [sel.match] + stored.map { $0.match }.filter { $0 != sel.match }
             var ok: [ProviderMatch] = []
             for m in sorted { if await usable(m, q, excluding: excluding) { ok.append(m) } }
             if !ok.isEmpty {
@@ -285,7 +288,14 @@ final class AudioFallbackEngine {
         return await ParallelAudioResolver.resolve(query: q, providers: providers, mode: mode, slow: slow) { [weak self] late, answers in
             guard let self = self else { return }
             // Поздние ответы: сохраняются как версии для следующего раза; молчавшие помечаются медленными.
+            let selectedBeforeLate = self.load(q.cacheKey).first(where: { $0.selected })?.match
             self.save(q, matches: late, selected: nil)
+            if self.mode != .QUALITY, let catalogId = q.catalogId,
+               let current = selectedBeforeLate,
+               let best = ParallelAudioResolver.sorted(late, order: self.order, mode: .QUALITY).first,
+               best.expectedKbps >= current.expectedKbps + 64 {
+                SourceUpgrades.offer(catalogId: catalogId, match: best, kbps: best.expectedKbps)
+            }
             Task {
                 for p in providers where answers[p.id] == nil { await self.state.markSlow(p.id) }
                 if !late.isEmpty { await self.state.forget(q.cacheKey) }
