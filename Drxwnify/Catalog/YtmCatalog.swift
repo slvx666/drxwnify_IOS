@@ -192,7 +192,8 @@ final class YtmCatalog {
         var artistIds = Set<String>()
         var playlistIds = Set<String>()
         for section in sections {
-            let items = section.obj("musicShelfRenderer")?.objects("contents") ?? []
+            let items = section.obj("musicShelfRenderer")?.objects("contents")
+                ?? section.obj("itemSectionRenderer")?.objects("contents") ?? []
             for item in items {
                 guard let entity = parseResponsive(item) else { continue }
                 switch entity {

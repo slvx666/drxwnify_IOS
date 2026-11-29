@@ -49,7 +49,10 @@ private func ytSearchRoot(_ items: [JSONObject]) -> JSONObject {
                     "tabRenderer": [
                         "content": [
                             "sectionListRenderer": [
-                                "contents": [["musicShelfRenderer": ["contents": items]]],
+                                "contents": [
+                                    ["musicShelfRenderer": ["contents": items]],
+                                    ["itemSectionRenderer": ["contents": items]],
+                                ],
                             ],
                         ],
                     ],
