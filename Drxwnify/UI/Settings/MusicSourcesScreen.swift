@@ -105,13 +105,12 @@ private struct MusicSourcesContent: View {
             Section(header: Text(L("audio_search_log")), footer: Text(L("audio_search_log_description"))) {
                 if diag.entries.isEmpty {
                     Text(L("audio_search_log_empty")).font(.footnote).foregroundColor(.secondary)
-                } else {
-                    Button(action: { shareLogURL = diag.exportFileURL() }) {
-                        Label("\(L("audio_search_log_share")) (.txt · \(diag.entries.count))", systemImage: "square.and.arrow.up")
-                    }
-                    Button(action: { diag.clear() }) {
-                        Label(L("audio_search_log_clear"), systemImage: "trash").foregroundColor(.red)
-                    }
+                }
+                Button(action: { shareLogURL = AppLogs.shared.exportFileURL() }) {
+                    Label("\(L("audio_search_log_share")) (.txt · \(diag.entries.count))", systemImage: "square.and.arrow.up")
+                }
+                Button(action: { diag.clear(); AppLogs.shared.clear() }) {
+                    Label(L("audio_search_log_clear"), systemImage: "trash").foregroundColor(.red)
                 }
             }
             if (settings.get(PK.vkAccessToken) ?? "").isEmpty {

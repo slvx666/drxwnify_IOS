@@ -28,6 +28,7 @@ struct SettingsScreen: View {
             Section(header: Text(L("settings_section_system"))) {
                 settingsLink(L("integrations"), "puzzlepiece", IntegrationsScreen(settings: env.prefs.settings))
                 settingsLink(L("app_update_title"), "arrow.down.app", AboutScreen())
+                settingsLink(L("audio_search_log"), "ladybug", MusicSourcesScreen(), subtitle: L("app_logs_settings_desc"))
                 settingsLink(L("suggest_title"), "lightbulb", SuggestionsScreen())
                 settingsLink(L("donate_title"), "heart", DonateScreen(), subtitle: L("donate_settings_desc"))
                 Toggle(isOn: Binding(get: { Concerts.isEnabled }, set: { enabled in
