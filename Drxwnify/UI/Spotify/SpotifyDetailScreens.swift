@@ -82,7 +82,7 @@ struct SpotifyLikedSongsScreen: View {
 
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var downloads: DownloadManager
-    @StateObject private var tracks = PagedLoader<SpotifyPlaylistTrack>()
+    @StateObject private var tracks = PagedLoader<SpotifyPlaylistTrack>(seed: LikedSongsCache.load(MainAccount.shared.main?.rawValue ?? "none"))
     @State private var filter: DownloadFilter = .all
     @State private var query = ""
     @State private var sort = SpotifyTrackSort.original
@@ -150,7 +150,10 @@ struct SpotifyLikedSongsScreen: View {
             descending = env.prefs.settings.get(PK.spotifyLikedSortDescending) ?? false
             load(force: false)
         }
-        .onChange(of: tracks.items.count) { _ in env.likes.markLiked(tracks.items.map { $0.track }) }
+        .onChange(of: tracks.items.count) { _ in
+            env.likes.markLiked(tracks.items.map { $0.track })
+            LikedSongsCache.save(tracks.items, account: MainAccount.shared.main?.rawValue ?? "none")
+        }
     }
 
     private func load(force: Bool) {

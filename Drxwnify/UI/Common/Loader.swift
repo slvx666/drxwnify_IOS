@@ -65,6 +65,11 @@ final class PagedLoader<Item>: ObservableObject {
     private var task: Task<Void, Never>?
     private var started = false
 
+    init(seed: [Item] = []) {
+        _items = Published(initialValue: seed)
+        _total = Published(initialValue: seed.count)
+    }
+
     func load(force: Bool = false, pageSize: Int, _ page: @escaping (_ offset: Int, _ limit: Int) async throws -> (items: [Item], total: Int)) {
         if started && !force { return }
         started = true
