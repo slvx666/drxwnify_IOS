@@ -95,6 +95,7 @@ struct SpotifyTrackRow: View {
         .modifier(BlockedLook(track: Track(track, album: album)))
         .modifier(TrackSwipeActions(track: Track(track, album: album)))
         .trackContextMenu(Track(track, album: album))
+        .tag(FallbackIds.of(track.id))
         .themedRow()
     }
 }

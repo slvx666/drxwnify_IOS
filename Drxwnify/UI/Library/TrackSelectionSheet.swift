@@ -1,117 +1,117 @@
 import SwiftUI
 
-/// Выделение треков (Android 2.0.2–2.2.5, `ui/component/TrackSelection.kt`): галочки, «Выбрать все»,
-/// действия «В плейлист», «В очередь», «Скачать», «Запретить / Разрешить», «Отправить».
-struct TrackSelectionSheet: View {
+private struct TrackSelectionStartKey: EnvironmentKey {
+    static var defaultValue: (([Track]) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var trackSelectionStart: (([Track]) -> Void)? {
+        get { self[TrackSelectionStartKey.self] }
+        set { self[TrackSelectionStartKey.self] = newValue }
+    }
+}
+
+struct SelectableTrackList<Content: View>: View {
+    var editing: Binding<Bool>? = nil
+    let content: Content
+
+    @State private var tracks: [Track] = []
+    @State private var selected = Set<String>()
+    @State private var selecting = false
+
+    init(editing: Binding<Bool>? = nil, @ViewBuilder content: () -> Content) {
+        self.editing = editing
+        self.content = content()
+    }
+
+    var body: some View {
+        let isEditing = selecting || editing?.wrappedValue == true
+        List(selection: $selected) {
+            content
+        }
+        .environment(\.trackSelectionStart, { tracks in
+            self.tracks = tracks
+            selected.removeAll()
+            selecting = true
+        })
+        .environment(\.editMode, .constant(isEditing ? .active : .inactive))
+        .modifier(TrackSelectionActions(tracks: tracks, selected: $selected, selecting: $selecting))
+    }
+}
+
+private struct TrackSelectionActions: ViewModifier {
     let tracks: [Track]
+    @Binding var selected: Set<String>
+    @Binding var selecting: Bool
+
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var downloads: DownloadManager
     @ObservedObject private var blocked = BlockedTracks.shared
-    @Environment(\.presentationMode) private var presentation
-    @State private var selected = Set<Int>()
     @State private var shareItems: [Any]?
     @State private var filesToSave: [URL]?
     @State private var notice: String?
     @State private var sending: [Track]?
     @State private var adding: TrackBatch?
 
-    private var picked: [Track] { selected.sorted().compactMap { tracks.indices.contains($0) ? tracks[$0] : nil } }
+    private var picked: [Track] { tracks.filter { selected.contains($0.id) } }
     private var allBlocked: Bool { !picked.isEmpty && picked.allSatisfy(blocked.isBlocked) }
 
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                List {
-                    ForEach(Array(tracks.enumerated()), id: \.offset) { i, t in
-                        Button(action: { toggle(i) }) {
-                            HStack(spacing: 12) {
-                                Image(systemName: selected.contains(i) ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3).foregroundColor(selected.contains(i) ? .accentColor : .secondary)
-                                ArtworkView(url: t.artworkUrl, size: 42)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.title).lineLimit(1)
-                                    Text(t.artistNames).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                                }
-                                Spacer()
-                                if blocked.isBlocked(t) { Image(systemName: "nosign").foregroundColor(.secondary) }
-                            }
-                            .contentShape(Rectangle())
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                if selecting {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button(L("ios_done")) { finish() }
+                    }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button(selected.count == tracks.count ? L("ios_select_none") : L("ios_select_all")) {
+                            selected = selected.count == tracks.count ? [] : Set(tracks.map(\.id))
                         }
-                        .buttonStyle(PlainButtonStyle())
+                    }
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        HStack(spacing: 0) {
+                            action(L("ios_to_playlist"), "text.badge.plus") { adding = TrackBatch(tracks: picked) }
+                            action(L("add_to_queue"), "text.append") {
+                                player.addToQueue(picked)
+                                finish()
+                            }
+                            action(L("action_download"), "arrow.down.to.line") {
+                                downloads.download(picked)
+                                finish()
+                            }
+                            action(L(allBlocked ? "ios_unblock" : "ios_block"), allBlocked ? "checkmark.circle" : "nosign") {
+                                blocked.set(picked, blocked: !allBlocked)
+                            }
+                            Menu {
+                                Button(action: { sending = picked }) { Label(L("ios_send"), systemImage: "arrowshape.turn.up.right") }
+                                Button(action: { shareDownloaded(toFiles: false) }) { Label(L("ios_send_files"), systemImage: "square.and.arrow.up") }
+                                Button(action: { shareDownloaded(toFiles: true) }) { Label(L("ios_save_to_files"), systemImage: "folder") }
+                                Button(action: { exportList("csv") }) { Label(L("ios_export_csv"), systemImage: "tablecells") }
+                                Button(action: { exportList("m3u") }) { Label(L("ios_export_m3u"), systemImage: "music.note.list") }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                        }
+                        .disabled(picked.isEmpty)
                     }
                 }
-                .listStyle(PlainListStyle())
-                actionBar
             }
-            .navigationTitle(selected.isEmpty ? L("ios_select_tracks") : LPlural("n_song", selected.count))
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationBarItems(
-                leading: Button(L("close")) { presentation.wrappedValue.dismiss() },
-                trailing: HStack(spacing: 16) {
-                    Button(selected.count == tracks.count ? L("ios_select_none") : L("ios_select_all")) {
-                        selected = selected.count == tracks.count ? [] : Set(tracks.indices)
-                    }
-                    exportMenu
-                })
-        }
-        .navigationViewStyle(StackNavigationViewStyle())
-        .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
-            ShareSheet(items: shareItems ?? [])
-        }
-        .background(EmptyView().sheet(isPresented: Binding(get: { filesToSave != nil }, set: { if !$0 { filesToSave = nil } })) {
-            ExportToFiles(urls: filesToSave ?? [])
-        })
-        .background(EmptyView().sheet(isPresented: Binding(get: { sending != nil }, set: { if !$0 { sending = nil } })) {
-            SendTracksSheet(tracks: sending ?? []).environmentObject(env).environmentObject(downloads)
-        })
-        .background(EmptyView().sheet(item: $adding) { batch in
-            AddToPlaylistSheet(batch: batch).environmentObject(env).environmentObject(downloads)
-        })
-        .alert(isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Alert(title: Text(notice ?? ""))
-        }
-    }
-
-    /// Выбранные, а если ничего не выбрано — все.
-    private var scope: [Track] { selected.isEmpty ? tracks : picked }
-
-    /// Экспорт (DL-004, DL-012, DL-016): файлы скачанного — отправить или сохранить в «Файлы»; список — CSV или M3U.
-    private var exportMenu: some View {
-        Menu {
-            Button(action: { shareDownloaded(toFiles: false) }) { Label(L("ios_send_files"), systemImage: "square.and.arrow.up") }
-            Button(action: { shareDownloaded(toFiles: true) }) { Label(L("ios_save_to_files"), systemImage: "folder") }
-            Button(action: { exportList("csv") }) { Label(L("ios_export_csv"), systemImage: "tablecells") }
-            Button(action: { exportList("m3u") }) { Label(L("ios_export_m3u"), systemImage: "music.note.list") }
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
-    }
-
-    private func shareDownloaded(toFiles: Bool) {
-        let urls = downloads.exportCopies(scope)
-        if urls.isEmpty { notice = L("ios_no_downloaded_selected"); return }
-        if toFiles { filesToSave = urls } else { shareItems = urls }
-    }
-
-    private func exportList(_ ext: String) {
-        let text = ext == "csv" ? PlaylistExporter.csv(scope) : PlaylistExporter.m3u(scope)
-        if let url = PlaylistExporter.file(text, name: "Drxwnify", ext: ext) { shareItems = [url] }
-    }
-
-    private var actionBar: some View {
-        HStack(spacing: 0) {
-            action(L("ios_to_playlist"), "text.badge.plus") { adding = TrackBatch(tracks: picked) }
-            action(L("add_to_queue"), "text.append") { player.addToQueue(picked); presentation.wrappedValue.dismiss() }
-            action(L("action_download"), "arrow.down.to.line") { downloads.download(picked); presentation.wrappedValue.dismiss() }
-            action(L(allBlocked ? "ios_unblock" : "ios_block"), allBlocked ? "checkmark.circle" : "nosign") {
-                blocked.set(picked, blocked: !allBlocked)
+            .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
+                ShareSheet(items: shareItems ?? [])
             }
-            action(L("ios_send"), "arrowshape.turn.up.right") { sending = picked }
-        }
-        .disabled(selected.isEmpty)
-        .padding(.vertical, 6)
-        .background(Color(.secondarySystemBackground).ignoresSafeArea(edges: .bottom))
+            .background(EmptyView().sheet(isPresented: Binding(get: { filesToSave != nil }, set: { if !$0 { filesToSave = nil } })) {
+                ExportToFiles(urls: filesToSave ?? [])
+            })
+            .background(EmptyView().sheet(isPresented: Binding(get: { sending != nil }, set: { if !$0 { sending = nil } })) {
+                SendTracksSheet(tracks: sending ?? []).environmentObject(env).environmentObject(downloads)
+            })
+            .background(EmptyView().sheet(item: $adding) { batch in
+                AddToPlaylistSheet(batch: batch).environmentObject(env).environmentObject(downloads)
+            })
+            .alert(isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+                Alert(title: Text(notice ?? ""))
+            }
     }
 
     private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
@@ -123,10 +123,22 @@ struct TrackSelectionSheet: View {
             }
             .frame(maxWidth: .infinity, minHeight: 52)
         }
-        .foregroundColor(selected.isEmpty ? .secondary : .primary)
+        .foregroundColor(picked.isEmpty ? .secondary : .primary)
     }
 
-    private func toggle(_ i: Int) {
-        if selected.contains(i) { selected.remove(i) } else { selected.insert(i) }
+    private func shareDownloaded(toFiles: Bool) {
+        let urls = downloads.exportCopies(picked)
+        if urls.isEmpty { notice = L("ios_no_downloaded_selected"); return }
+        if toFiles { filesToSave = urls } else { shareItems = urls }
+    }
+
+    private func exportList(_ ext: String) {
+        let text = ext == "csv" ? PlaylistExporter.csv(picked) : PlaylistExporter.m3u(picked)
+        if let url = PlaylistExporter.file(text, name: "Drxwnify", ext: ext) { shareItems = [url] }
+    }
+
+    private func finish() {
+        selected.removeAll()
+        selecting = false
     }
 }

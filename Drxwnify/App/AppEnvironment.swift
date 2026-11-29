@@ -46,9 +46,6 @@ final class AppEnvironment: ObservableObject {
     /// Открытое меню трека для автоматического маршрута `DRX_SCREEN`.
     @Published var trackMenu: TrackMenuRequest?
     #endif
-    /// Открытое выделение треков (лист в `RootView`).
-    @Published var trackSelection: TrackBatch?
-
     /// Единственный экземпляр — для видов, которым нужны службы, но не перерисовка на каждое изменение `env`
     /// (подписанные через `@EnvironmentObject` перерисовываются на любое из его полей).
     private(set) static var shared: AppEnvironment!

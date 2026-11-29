@@ -312,7 +312,7 @@ private struct SpotifyLibraryContent: View {
     }
 
     private var list: some View {
-        List {
+        SelectableTrackList {
             chips
                 .background(NavigationLink(destination: ImportPlaylistScreen(), isActive: $importing) { EmptyView() }.opacity(0))
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))

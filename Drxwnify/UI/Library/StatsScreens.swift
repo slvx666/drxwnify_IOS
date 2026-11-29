@@ -28,7 +28,7 @@ struct StatsScreen: View {
     }
 
     var body: some View {
-        List {
+        SelectableTrackList {
             Picker("", selection: $range) {
                 ForEach(ranges.indices, id: \.self) { i in Text(ranges[i].0).tag(i) }
             }
@@ -266,7 +266,7 @@ struct WeeklyMostScreen: View {
     @State private var tracks: [Track] = []
 
     var body: some View {
-        List {
+        SelectableTrackList {
             Text(LPlural("n_song", tracks.count)).font(.caption).foregroundColor(.secondary).listRowBackground(Color.clear)
             TrackPlayShuffleRow(tracks: tracks, queueTitle: L("weekly_most_playlist_name"))
             ForEach(Array(tracks.enumerated()), id: \.offset) { i, t in

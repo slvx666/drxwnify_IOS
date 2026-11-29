@@ -26,7 +26,7 @@ struct FriendLikesScreen: View {
 
     var body: some View {
         let title = String(format: L("friend_likes_playlist_name"), name)
-        List {
+        SelectableTrackList {
             Section {
                 VStack(spacing: 12) {
                     FriendAvatar(name: name, avatar: friends.data[pubkey]?.avatar, size: 80)

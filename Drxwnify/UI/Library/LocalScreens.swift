@@ -40,7 +40,7 @@ private struct LocalTrackListContent: View {
     }
 
     var body: some View {
-        List {
+        SelectableTrackList {
             if kind == .songs { sortRow }
             if kind == .downloaded && !downloads.failures.isEmpty { FailedDownloadsSection() }
             Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary).listRowBackground(Color.clear)
@@ -137,7 +137,7 @@ private struct LocalPlaylistContent: View {
     }
 
     var body: some View {
-        List {
+        SelectableTrackList(editing: $editing) {
             VStack(spacing: 10) {
                 PlaylistCover(playlist: LocalPlaylist(id: playlist.id, name: name, songCount: entries.count,
                                                       thumbnails: Array(entries.compactMap { $0.track.artworkUrl }.prefix(4)),
@@ -179,7 +179,6 @@ private struct LocalPlaylistContent: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("search"))
         .autocapitalization(.none)
         .disableAutocorrection(true)
-        .environment(\.editMode, .constant(editing ? .active : .inactive))
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarItems(trailing: Menu {
@@ -350,7 +349,7 @@ struct LocalArtistScreen: View {
     @State private var tracks: [Track] = []
 
     var body: some View {
-        List {
+        SelectableTrackList {
             SpotifyHeader(imageUrl: artist.thumbnailUrl, title: artist.name, detail: LPlural("n_song", tracks.count), circle: true)
             if let id = artist.spotifyId ?? (artist.id.hasPrefix("LA") || artist.id.hasPrefix("UC") ? nil : artist.id) {
                 NavigationLink(destination: SpotifyArtistScreen(artistId: id, name: artist.name)) {
@@ -416,7 +415,7 @@ struct LocalFilesScreen: View {
     }
 
     var body: some View {
-        List {
+        SelectableTrackList {
             sortRow
             HStack {
                 Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary)
@@ -544,7 +543,7 @@ struct CachePlaylistScreen: View {
     }
 
     var body: some View {
-        List {
+        SelectableTrackList {
             sortRow
             HStack {
                 Text(LPlural("n_song", shown.count)).font(.caption).foregroundColor(.secondary)

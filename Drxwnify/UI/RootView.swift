@@ -460,7 +460,7 @@ extension View {
     }
 }
 
-/// Общие листы: «Добавить в плейлист», выбор треков и отладочное меню `DRX_SCREEN`. Показывает их только самый верхний
+/// Общие листы: «Добавить в плейлист» и отладочное меню `DRX_SCREEN`. Показывает их только самый верхний
 /// открытый экран: корень (`level` 0) или лист поверх него (`level` 1 — экран по ссылке, отладочный лист).
 /// Рабочие меню треков используют системные `Menu`/`contextMenu` непосредственно в строках.
 struct GlobalSheets: ViewModifier {
@@ -490,15 +490,6 @@ struct GlobalSheets: ViewModifier {
                     .modifier(MediumSheet())
             })
             #endif
-            .background(EmptyView().sheet(item: Binding(get: { active ? env.trackSelection : nil },
-                                                        set: { if $0 == nil { env.trackSelection = nil } })) { batch in
-                TrackSelectionSheet(tracks: batch.tracks)
-                    .environmentObject(env)
-                    .environmentObject(player)
-                    .environmentObject(env.downloads)
-                    .preferredColorScheme(.dark)
-                    .modifier(ThemedRoot(theme: AppTheme.current))
-            })
             .background(EmptyView().sheet(item: Binding(get: { active ? env.addToPlaylist : nil },
                                                         set: { if $0 == nil { env.addToPlaylist = nil } })) { batch in
                 AddToPlaylistSheet(batch: batch)

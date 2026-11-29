@@ -133,7 +133,7 @@ struct RefListScreen: View {
 
     var body: some View {
         let tracks = refs.map { $0.track }
-        List {
+        SelectableTrackList {
             TrackPlayShuffleRow(tracks: tracks, queueTitle: title)
             ForEach(Array(tracks.enumerated()), id: \.offset) { i, t in
                 TrackRow(track: t, context: tracks, index: i, queueTitle: title)

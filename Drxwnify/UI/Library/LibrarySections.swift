@@ -151,7 +151,7 @@ struct VkPlaylistScreen: View {
     @State private var loading = true
 
     var body: some View {
-        List {
+        SelectableTrackList {
             VStack(spacing: 6) {
                 ArtworkView(url: playlist.thumb, size: min(220, UIMetrics.width * 0.6), cornerRadius: 10, placeholderSymbol: "music.note.list")
                 Text(playlist.title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)

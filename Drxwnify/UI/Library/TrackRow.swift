@@ -59,6 +59,7 @@ struct TrackRow: View {
         .modifier(BlockedLook(track: track))
         .modifier(TrackSwipeActions(track: track, removeTitle: removeTitle, onRemove: onRemove))
         .trackContextMenu(track, removeTitle: removeTitle, onRemove: onRemove)
+        .tag(track.id)
         .themedRow()
     }
 }
@@ -308,15 +309,15 @@ struct PlayButtonsRow: View {
     let tracks: [Track]
     let play: () -> Void
     let shuffle: () -> Void
-    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.trackSelectionStart) private var startSelection
 
-    /// «Выбрать треки», как значок в шапке альбома на Android.
     private var selectButton: some View {
-        Button(action: { env.trackSelection = TrackBatch(tracks: tracks) }) {
+        Button(action: { startSelection?(tracks) }) {
             Image(systemName: "checklist").font(.system(size: 17))
                 .frame(width: 40, height: 40).foregroundColor(.secondary)
         }
         .buttonStyle(PlainButtonStyle())
+        .disabled(startSelection == nil)
     }
 
     var body: some View {

@@ -20,7 +20,7 @@ struct SpotifyPlaylistScreen: View {
     }
 
     var body: some View {
-        List {
+        SelectableTrackList {
             SpotifyHeader(
                 imageUrl: info.value?.images.best(minWidth: 300) ?? imageUrl,
                 title: info.value?.name ?? name,
@@ -97,7 +97,7 @@ struct SpotifyLikedSongsScreen: View {
 
     var body: some View {
         let shown = filteredTracks
-        return List {
+        return SelectableTrackList {
             if tracks.total > 0 {
                 Text(LPlural("n_song", filter == .all && query.isEmpty ? tracks.total : shown.count))
                     .font(.caption)
@@ -154,7 +154,7 @@ struct SpotifyAlbumScreen: View {
     }
 
     var body: some View {
-        List {
+        SelectableTrackList {
             if let album = loader.value {
                 let tracks = album.tracks.map { Track($0, album: album.simple) }
                 VStack(spacing: 6) {

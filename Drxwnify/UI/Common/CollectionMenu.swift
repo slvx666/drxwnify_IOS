@@ -14,6 +14,7 @@ struct CollectionMenuButton: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var downloads: DownloadManager
+    @Environment(\.trackSelectionStart) private var startSelection
     @State private var shareItems: [Any]?
     @State private var openArtist = false
 
@@ -44,7 +45,8 @@ struct CollectionMenuButton: View {
                 }
                 Button(action: { export("csv") }) { Label(L("ios_export_csv"), systemImage: "tablecells") }
                 Button(action: { export("m3u") }) { Label(L("ios_export_m3u"), systemImage: "music.note.list") }
-                Button(action: { env.trackSelection = TrackBatch(tracks: tracks) }) { Label(L("ios_select_tracks"), systemImage: "checklist") }
+                Button(action: { startSelection?(tracks) }) { Label(L("ios_select_tracks"), systemImage: "checklist") }
+                    .disabled(startSelection == nil)
             }
             Section {
                 if artist != nil {
