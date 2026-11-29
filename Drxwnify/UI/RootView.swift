@@ -17,6 +17,7 @@ struct RootView: View {
     }()
     @State private var showPlayer = false
     #if compiler(>=6.2)
+    @available(iOS 26.0, *)
     @Environment(\.tabViewBottomAccessoryPlacement) private var accessoryPlacement
     #endif
     @EnvironmentObject private var env: AppEnvironment
