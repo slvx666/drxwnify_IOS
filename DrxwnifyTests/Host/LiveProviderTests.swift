@@ -8,6 +8,16 @@ func testProvidersLive() async {
     let q = AudioQuery(catalogId: nil, title: "Get Lucky (feat. Pharrell Williams and Nile Rodgers)", artists: ["Daft Punk", "Pharrell Williams", "Nile Rodgers"],
                        album: "Random Access Memories", durationMs: 369_000, isrc: "USQX91300108")
 
+    do {
+        let catalog = YtmCatalog()
+        let songs = try await catalog.search("Daft Punk", filter: .songs)
+        expect(!songs.tracks.isEmpty, "YouTube Music: живой фильтр песен возвращает треки")
+        let all = try await catalog.search("Daft Punk")
+        expect(!all.tracks.isEmpty, "YouTube Music: живой общий поиск возвращает треки")
+    } catch {
+        expect(false, "YouTube Music: живой каталог: \(error.localizedDescription)")
+    }
+
     func check(_ p: AudioProvider, _ label: String) async {
         do {
             guard let m = try await p.search(q) else {
