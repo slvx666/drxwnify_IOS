@@ -3,7 +3,7 @@ import Combine
 
 /// Сервис каталога (Android `MetadataSource`).
 enum CatalogSource: String, CaseIterable, Identifiable {
-    case SPOTIFY, YANDEX, VK
+    case SPOTIFY, YANDEX, VK, YOUTUBE
     var id: String { rawValue }
 
     var title: String {
@@ -20,6 +20,8 @@ enum CatalogSource: String, CaseIterable, Identifiable {
         case .SPOTIFY: return "Spotify"
         case .YANDEX: return L("yandex_tab_short")
         case .VK: return "VK"
+        case .YOUTUBE: return "YT"
+        case .YOUTUBE: return "YouTube Music"
         }
     }
 
@@ -28,6 +30,7 @@ enum CatalogSource: String, CaseIterable, Identifiable {
         case .SPOTIFY: return "music.note"
         case .YANDEX: return "y.circle"
         case .VK: return "music.note.house"
+        case .YOUTUBE: return "play.rectangle.fill"
         }
     }
 
@@ -35,6 +38,7 @@ enum CatalogSource: String, CaseIterable, Identifiable {
     static func of(_ id: String?) -> CatalogSource {
         if YandexIds.isYandex(id) { return .YANDEX }
         if VkIds.isVk(id) { return .VK }
+        if YtmCatalog.isYtm(id ?? "") || YtmCatalog.isVideoId(id ?? "") { return .YOUTUBE }
         return .SPOTIFY
     }
 }
@@ -81,6 +85,7 @@ final class MainAccount: ObservableObject {
         case .SPOTIFY: return !(st.get(PK.spotifySpDc) ?? "").isEmpty
         case .YANDEX: return !(st.get(PK.yandexAccessToken) ?? "").isEmpty
         case .VK: return !(st.get(PK.vkAccessToken) ?? "").isEmpty
+        case .YOUTUBE: return YouTubeAuth.isLoggedIn
         }
     }
 

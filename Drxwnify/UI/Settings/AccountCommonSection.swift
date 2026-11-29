@@ -35,10 +35,6 @@ struct AccountCommonSection: View {
                         }
                     }
                 }
-                Picker(selection: Binding(get: { main.likeMode }, set: { main.likeMode = $0 }),
-                       label: Label(L("like_mode_title"), systemImage: "heart")) {
-                    ForEach(MainAccount.LikeMode.allCases) { Text($0.title).tag($0) }
-                }
             }
             if let m = main.main, !isMain {
                 Section(header: Text(L("account_section_transfer"))) {

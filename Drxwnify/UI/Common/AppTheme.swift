@@ -157,21 +157,27 @@ enum LibraryAccent {
         case (.standard, .SPOTIFY): hex = 0x1ED760
         case (.standard, .YANDEX): hex = 0xFFCC00
         case (.standard, .VK): hex = 0x2787F5
+        case (.standard, .YOUTUBE): hex = 0xFF0000
         case (.gruvbox, .SPOTIFY): hex = 0xB8BB26
         case (.gruvbox, .YANDEX): hex = 0xFABD2F
         case (.gruvbox, .VK): hex = 0x83A598
+        case (.gruvbox, .YOUTUBE): hex = 0xFB4934
         case (.catppuccin, .SPOTIFY): hex = 0xA6E3A1
         case (.catppuccin, .YANDEX): hex = 0xF9E2AF
         case (.catppuccin, .VK): hex = 0x89B4FA
+        case (.catppuccin, .YOUTUBE): hex = 0xF38BA8
         case (.synthwave, .SPOTIFY): hex = 0x72F1B8
         case (.synthwave, .YANDEX): hex = 0xFEDE5D
         case (.synthwave, .VK): hex = 0x36F9F6
+        case (.synthwave, .YOUTUBE): hex = 0xFF7C93
         case (.sakura, .SPOTIFY): hex = 0x9CCB9A
         case (.sakura, .YANDEX): hex = 0xE8C77A
         case (.sakura, .VK): hex = 0x9DB8E0
+        case (.sakura, .YOUTUBE): hex = 0xE89A9A
         case (.linux, .SPOTIFY): hex = 0x8AE234
         case (.linux, .YANDEX): hex = 0xFCE94F
         case (.linux, .VK): hex = 0x729FCF
+        case (.linux, .YOUTUBE): hex = 0xEF2929
         }
         return Color(UIColor(hex: hex))
     }

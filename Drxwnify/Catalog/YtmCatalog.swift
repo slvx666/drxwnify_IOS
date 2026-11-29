@@ -42,6 +42,10 @@ final class YtmCatalog {
     static let prefix = YouTubeProvider.catalogPrefix
 
     static func isYtm(_ id: String) -> Bool { id.hasPrefix(prefix) }
+    static func isVideoId(_ id: String) -> Bool {
+        id.count == 11 && id.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
+    }
+    static func rawTrackId(_ id: String) -> String { isYtm(id) ? raw(id) : id }
     static func raw(_ id: String) -> String { String(id.dropFirst(prefix.count)) }
     static func entity(_ raw: String) -> String { prefix + (raw.hasPrefix("VL") ? String(raw.dropFirst(2)) : raw) }
 
@@ -131,6 +135,24 @@ final class YtmCatalog {
         let page = try Self.parseArtist(root, id: id)
         cacheLock.withLockedValue { artistPages[id] = (Date(), page) }
         return page
+    }
+
+    func likedSongs(limit: Int, offset: Int) async throws -> SpotifyPaging<SpotifyPlaylistTrack> {
+        let page = try await playlistPage("LM")
+        let items = page.tracks.dropFirst(offset).prefix(limit).map { SpotifyPlaylistTrack(track: $0) }
+        return SpotifyPaging(items: items, total: page.tracks.count, limit: limit, offset: offset)
+    }
+
+    func setLiked(_ id: String, liked: Bool) async throws {
+        let videoId = Self.rawTrackId(id)
+        guard Self.isVideoId(videoId), YouTubeAuth.isLoggedIn else {
+            throw SpotifyError(statusCode: 401, message: "YouTube account not linked")
+        }
+        _ = try await post(liked ? "like/like" : "like/removelike", body: [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": Self.remixVersion, "hl": "en", "gl": "US"]],
+            "target": ["videoId": videoId],
+        ])
+        cacheLock.withLockedValue { playlistPages.removeValue(forKey: Self.entity("LM")) }
     }
 
     func playlist(_ id: String) async throws -> SpotifyPlaylist {
@@ -375,7 +397,7 @@ final class YtmCatalog {
     }
 
     private static func track(_ song: YouTubeProvider.Song) -> SpotifyTrack {
-        SpotifyTrack(id: prefix + song.videoId, name: song.title,
+        SpotifyTrack(id: song.videoId, name: song.title,
                      artists: song.artists.map { SpotifySimpleArtist(name: $0) },
                      album: song.thumbnail.map { SpotifySimpleAlbum(images: [SpotifyImage(url: $0)]) },
                      durationMs: (song.durationSec ?? 0) * 1000, uri: "ytm:track:\(song.videoId)")

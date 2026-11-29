@@ -71,7 +71,7 @@ func testYouTubeCatalog() {
     let playlist = ytItem(title: "Discovery", secondary: [ytRun("Playlist"), ytRun("•"), ytRun("Drxwnify", pageType: "MUSIC_PAGE_TYPE_USER_CHANNEL", browseId: "UCowner"), ytRun("•"), ytRun("42 songs")], browse: ytBrowse("VLPL123", "MUSIC_PAGE_TYPE_PLAYLIST"))
 
     let all = YtmCatalog.parseSearch(ytSearchRoot([song, album, artist, playlist]), filter: nil)
-    expect(all.tracks.count == 1 && all.tracks[0].id == "ytm_abcdefgh123", "песня сохраняет прямой videoId")
+    expect(all.tracks.count == 1 && all.tracks[0].id == "abcdefgh123", "песня сохраняет прямой videoId")
     expect(all.tracks[0].durationMs == 369_000, "длительность песни разбирается")
     expect(all.albums.count == 1 && all.albums[0].releaseDate == "2013", "альбом сохраняет год")
     expect(all.albums[0].artists.first?.id == "ytm_UC123", "альбом сохраняет ссылку на исполнителя")

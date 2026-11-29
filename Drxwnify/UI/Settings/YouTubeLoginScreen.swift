@@ -45,6 +45,8 @@ struct YouTubeLoginScreen: View {
                     ))
                 }
 
+                AccountCommonSection(source: .YOUTUBE)
+
                 Section {
                     Button(action: { showWebLogin = true }) {
                         Label(L("login_switch_account"), systemImage: "arrow.triangle.2.circlepath")
@@ -98,6 +100,7 @@ struct YouTubeLoginScreen: View {
         }
         .sheet(isPresented: $showWebLogin) {
             YouTubeWebLoginSheet(onSuccess: {
+                MainAccount.shared.didLink(.YOUTUBE, wasLinked: false, mainBefore: MainAccount.shared.main)
                 refreshState()
                 Task {
                     await YouTubeAuth.fetchAccountInfo()
@@ -108,6 +111,7 @@ struct YouTubeLoginScreen: View {
         .confirmationDialog(L("logout_dialog_title"), isPresented: $showLogoutDialog, titleVisibility: .visible) {
             Button(L("action_logout"), role: .destructive) {
                 YouTubeAuth.logout()
+                MainAccount.shared.didUnlink(.YOUTUBE)
                 refreshState()
             }
             Button(L("cancel"), role: .cancel) {}

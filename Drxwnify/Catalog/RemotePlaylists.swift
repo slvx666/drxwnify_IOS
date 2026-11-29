@@ -86,6 +86,7 @@ final class RemotePlaylists: ObservableObject {
         switch target {
         case .SPOTIFY, .YANDEX: return MainAccount.shared.isLinked(target)
         case .VK: return env?.vk.hasOwnAccount ?? false
+        case .YOUTUBE: return false
         }
     }
 
@@ -186,6 +187,7 @@ final class RemotePlaylists: ObservableObject {
         case .VK:
             guard let v = api.vkCatalog else { throw VkProvider.ApiError(code: 401, message: "VK") }
             return try await v.createPlaylist(title)
+        case .YOUTUBE: throw SpotifyError(statusCode: 400, message: "YouTube playlist creation is unavailable")
         }
     }
 
@@ -195,6 +197,7 @@ final class RemotePlaylists: ObservableObject {
         case .SPOTIFY: try await api.addTracksToPlaylist(playlistId, trackIds: ids)
         case .YANDEX: try await api.yandex?.addToPlaylist(playlistId, trackIds: ids)
         case .VK: try await api.vkCatalog?.addToPlaylist(playlistId, trackIds: ids)
+        case .YOUTUBE: throw SpotifyError(statusCode: 400, message: "YouTube playlist creation is unavailable")
         }
     }
 

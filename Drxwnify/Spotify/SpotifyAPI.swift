@@ -36,6 +36,8 @@ final class SpotifyAPI {
             return try await v.library()
         case .SPOTIFY:
             return try await spotifyLibraryAll(filter: nil, folderUri: nil)
+        case .YOUTUBE:
+            return []
         }
     }
 
@@ -370,7 +372,7 @@ final class SpotifyAPI {
 
     /// Вся медиатека целиком (или папка), страницами по 50.
     func myLibraryAll(filter: String? = nil, folderUri: String? = nil) async throws -> [SpotifyLibraryEntry] {
-        if let other = vkIsSource ? CatalogSource.VK : (yandexIsSource ? CatalogSource.YANDEX : nil) {
+        if let other = vkIsSource ? CatalogSource.VK : (yandexIsSource ? CatalogSource.YANDEX : (MainAccount.shared.main == .YOUTUBE ? CatalogSource.YOUTUBE : nil)) {
             if folderUri != nil { return [] }
             let all = try await libraryOf(other)
             switch filter {
@@ -472,6 +474,7 @@ final class SpotifyAPI {
     func likedSongs(limit: Int = 50, offset: Int = 0) async throws -> SpotifyPaging<SpotifyPlaylistTrack> {
         if vkIsSource, let v = vkCatalog { return try await v.likedSongs(limit: limit, offset: offset) }
         if yandexIsSource, let y = yandex { return try await y.likedSongs(limit: limit, offset: offset) }
+        if MainAccount.shared.main == .YOUTUBE { return try await ytmCatalog.likedSongs(limit: limit, offset: offset) }
         return try await spotifyLikedSongs(limit: limit, offset: offset)
     }
 
@@ -653,6 +656,8 @@ final class SpotifyAPI {
             return try await y.search(query, limit: limit)
         case .SPOTIFY:
             return try await spotifySearch(query, limit: limit, offset: 0)
+        case .YOUTUBE:
+            return try await ytmCatalog.search(query)
         }
     }
 
@@ -742,6 +747,7 @@ final class SpotifyAPI {
     func saveTrack(_ trackId: String) async throws {
         if YandexIds.isYandex(trackId), let y = yandex { return try await y.setLiked("track", id: trackId, liked: true) }
         if VkIds.isVk(trackId), let v = vkCatalog { return try await v.saveTrack(trackId) }
+        if YtmCatalog.isYtm(trackId) || YtmCatalog.isVideoId(trackId) { return try await ytmCatalog.setLiked(trackId, liked: true) }
         do {
             try await addToLibrary(["spotify:track:\(trackId)"])
         } catch {
@@ -752,6 +758,7 @@ final class SpotifyAPI {
     func removeTrack(_ trackId: String) async throws {
         if YandexIds.isYandex(trackId), let y = yandex { return try await y.setLiked("track", id: trackId, liked: false) }
         if VkIds.isVk(trackId), let v = vkCatalog { return try await v.removeTrack(trackId) }
+        if YtmCatalog.isYtm(trackId) || YtmCatalog.isVideoId(trackId) { return try await ytmCatalog.setLiked(trackId, liked: false) }
         do {
             try await removeFromLibrary(["spotify:track:\(trackId)"])
         } catch {

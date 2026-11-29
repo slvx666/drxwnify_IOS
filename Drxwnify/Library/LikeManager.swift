@@ -30,6 +30,7 @@ final class LikeManager: ObservableObject {
         guard CatalogSource.of(catalogId) == MainAccount.shared.main else { return false }
         if YandexIds.isYandex(catalogId) { return !(settings.get(PK.yandexAccessToken) ?? "").isEmpty }
         if VkIds.isVk(catalogId) { return !(settings.get(PK.vkAccessToken) ?? "").isEmpty }
+        if YtmCatalog.isYtm(catalogId) || YtmCatalog.isVideoId(catalogId) { return YouTubeAuth.isLoggedIn }
         return !(settings.get(PK.spotifySpDc) ?? "").isEmpty && (settings.get(PK.spotifySyncLikes) ?? true)
     }
 
