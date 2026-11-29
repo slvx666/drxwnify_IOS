@@ -16,10 +16,6 @@ struct RootView: View {
         }
     }()
     @State private var showPlayer = false
-    #if compiler(>=6.2)
-    @available(iOS 26.0, *)
-    @Environment(\.tabViewBottomAccessoryPlacement) private var accessoryPlacement
-    #endif
     @EnvironmentObject private var env: AppEnvironment
     /// Плеер без подписки: корень не должен перерисовываться (а с ним всё приложение) на каждое изменение плеера.
     private var player: PlayerController { env.player }
@@ -113,8 +109,7 @@ struct RootView: View {
             tabs
                 .adaptiveTabBarMinimize()
                 .tabViewBottomAccessory {
-                    MiniPlayerView(style: .accessory, showPlayer: $showPlayer,
-                                   accessoryExpanded: accessoryPlacement == .expanded)
+                    AccessoryMiniPlayer(showPlayer: $showPlayer)
                 }
         } else {
             classicContent
@@ -313,6 +308,18 @@ private struct BarsOnSwipe: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: Controller, context: Context) { controller.enabled = enabled }
 }
+
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+private struct AccessoryMiniPlayer: View {
+    @Binding var showPlayer: Bool
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        MiniPlayerView(style: .accessory, showPlayer: $showPlayer, accessoryExpanded: placement == .expanded)
+    }
+}
+#endif
 
 /// Мини-плеер над системной панелью вкладок; в чате он скрыт вместе с панелью.
 private struct ClassicMiniPlayer: View {
