@@ -150,7 +150,7 @@ struct SpotifyLikedSongsScreen: View {
             descending = env.prefs.settings.get(PK.spotifyLikedSortDescending) ?? false
             load(force: false)
         }
-        .onChange(of: tracks.items.count) { _ in env.likes.markLiked(tracks.items.map { $0.track.id }) }
+        .onChange(of: tracks.items.count) { _ in env.likes.markLiked(tracks.items.map { $0.track }) }
     }
 
     private func load(force: Bool) {

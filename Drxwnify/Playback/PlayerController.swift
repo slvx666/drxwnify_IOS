@@ -370,7 +370,7 @@ final class PlayerController: NSObject, ObservableObject {
         if isPlaying || (wantsPlay && isLoading) { pause() } else { resume() }
     }
 
-    func resume() {
+    func resume(reason: String = "play pressed (app, notification or headset)") {
         guard let c = currentIndex else { return }
         errorText = nil
         if currentItem == nil || currentItem?.status == .failed || (currentAudio?.stream.expiresAt ?? .distantFuture) < Date() {
@@ -379,12 +379,14 @@ final class PlayerController: NSObject, ObservableObject {
         }
         if duration > 0 && position >= duration - 0.5 { player.seek(to: .zero) }
         wantsPlay = true
+        AudioDiagnostics.shared.log("RESUME", "'\(current?.title ?? "?")' at \(Int(position))s — \(reason)")
         activateSession()
         startPlayer()
     }
 
-    func pause() {
+    func pause(reason: String = "pause pressed (app, notification or headset)") {
         wantsPlay = false
+        AudioDiagnostics.shared.log("PAUSE", "'\(current?.title ?? "?")' at \(Int(position))s — \(reason)")
         player.pause()
         if currentItem == nil {
             isLoading = false
@@ -773,7 +775,22 @@ final class PlayerController: NSObject, ObservableObject {
             // Не мешаем старту текущего трека.
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             if Task.isCancelled { return }
-            guard var audio = try? await self.resolve(track), !Task.isCancelled else { return }
+            let resolvedAudio: ResolvedAudio
+            do {
+                resolvedAudio = try await self.resolve(track)
+            } catch {
+                if Task.isCancelled { return }
+                if !(error is URLError) {
+                    await MainActor.run {
+                        guard let i = self.queue.firstIndex(where: { $0.id == track.id }), i != self.currentIndex else { return }
+                        AudioDiagnostics.shared.log("QUEUE", "'\(track.title)' has no source — removed before its turn")
+                        self.remove(at: i)
+                    }
+                }
+                return
+            }
+            guard !Task.isCancelled else { return }
+            var audio = resolvedAudio
             if audio.stream.isHLS || Equalizer.isHls(audio.stream.url) {
                 audio.stream = await HlsStreamBridge.prepare(stream: audio.stream)
             }
@@ -952,9 +969,12 @@ final class PlayerController: NSObject, ObservableObject {
             switch type {
             case .began:
                 self.resumeAfterInterruption = self.wantsPlay
+                AudioDiagnostics.shared.log("PAUSE", "'\(self.current?.title ?? "?")' — another app took the sound")
                 self.player.pause()
             case .ended:
-                if self.resumeAfterInterruption && options.contains(.shouldResume) { self.resume() }
+                if self.resumeAfterInterruption && options.contains(.shouldResume) {
+                    self.resume(reason: "another app returned audio")
+                }
                 self.resumeAfterInterruption = false
             @unknown default:
                 break
@@ -966,7 +986,7 @@ final class PlayerController: NSObject, ObservableObject {
     @objc private func routeChanged(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
-        DispatchQueue.main.async { self.pause() }
+        DispatchQueue.main.async { self.pause(reason: "headphones/Bluetooth disconnected") }
     }
 
     private func beginBackgroundTask() {
@@ -1136,7 +1156,7 @@ final class PlayerController: NSObject, ObservableObject {
     }
 
     private func finishSleepTimer() {
-        pause()
+        pause(reason: "sleep timer / pause at end")
         cancelSleepTimer()
     }
 

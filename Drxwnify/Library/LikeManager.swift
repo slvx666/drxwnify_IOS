@@ -2,82 +2,126 @@ import Foundation
 import Combine
 import GRDB
 
-/// Лайки треков: `song.liked` в базе и, если включена синхронизация (`spotifySyncLikes`), «Любимые треки» Spotify (INT-008).
 final class LikeManager: ObservableObject {
-    /// Идентификаторы (`Track.id`) понравившихся треков.
     @Published private(set) var liked = Set<String>()
 
     private let database: AppDatabase
     private let settings: TypedStore
     private let spotify: SpotifyAPI
     private var checked = Set<String>()
-    /// Лайк поставлен или снят в приложении (Last.fm love).
+    private var tracks = [String: Track]()
     var onLike: ((Track, Bool) -> Void)?
-    private var cancellable: AnyCancellable?
+    private var bag = Set<AnyCancellable>()
 
     init(database: AppDatabase, settings: TypedStore, spotify: SpotifyAPI) {
         self.database = database
         self.settings = settings
         self.spotify = spotify
         reload()
-        // База подменяется при восстановлении копии.
-        cancellable = database.$generation.dropFirst().sink { [weak self] _ in
+        database.$generation.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.reload() }
-        }
+        }.store(in: &bag)
+        NotificationCenter.default.publisher(for: .mainAccountChanged).sink { [weak self] _ in
+            DispatchQueue.main.async { self?.reload() }
+        }.store(in: &bag)
     }
 
-    /// Лайк трека каталога уходит в его аккаунт: `ym_` — в Яндекс Музыку, остальное — в Spotify (при `spotifySyncLikes`).
     private func syncs(_ catalogId: String) -> Bool {
+        guard CatalogSource.of(catalogId) == MainAccount.shared.main else { return false }
         if YandexIds.isYandex(catalogId) { return !(settings.get(PK.yandexAccessToken) ?? "").isEmpty }
         if VkIds.isVk(catalogId) { return !(settings.get(PK.vkAccessToken) ?? "").isEmpty }
         return !(settings.get(PK.spotifySpDc) ?? "").isEmpty && (settings.get(PK.spotifySyncLikes) ?? true)
     }
 
+    private func isFromMainAccount(_ track: Track) -> Bool {
+        guard let id = track.catalogId, let main = MainAccount.shared.main else { return true }
+        return CatalogSource.of(id) == main
+    }
+
     func reload() {
-        let ids = (try? database.pool.read { try String.fetchAll($0, sql: "SELECT id FROM song WHERE liked = 1") }) ?? []
-        liked = Set(ids)
+        let rows = (try? database.pool.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT s.id, s.title, s.duration, group_concat(a.name, char(31)) AS artistNames
+                FROM song s
+                LEFT JOIN sorted_song_artist_map m ON m.songId = s.id
+                LEFT JOIN artist a ON a.id = m.artistId
+                WHERE s.liked = 1 GROUP BY s.id
+                """)
+        }) ?? []
+        var loaded = [String: Track]()
+        for row in rows {
+            let id: String = row["id"]
+            let catalogId = FallbackIds.catalogId(of: id) ?? (id.hasPrefix("spotify:") ? String(id.dropFirst(8)) : nil)
+            let names = (row["artistNames"] as String? ?? "").components(separatedBy: Character(UnicodeScalar(31)))
+            loaded[id] = Track(id: id, catalogId: catalogId, title: row["title"],
+                               artists: names.filter { !$0.isEmpty }.map { Track.Artist(id: nil, name: $0) },
+                               albumId: nil, albumName: nil, durationMs: (row["duration"] as Int? ?? 0) * 1000,
+                               artworkUrl: nil, explicit: false, isrc: nil)
+        }
+        tracks = loaded
+        liked = Set(loaded.keys)
         checked = []
     }
 
-    func isLiked(_ track: Track) -> Bool { liked.contains(track.id) }
+    private func versions(of track: Track) -> [Track] {
+        let versions = tracks.values.filter { $0.id != track.id }.map {
+            (SongKey.title($0.title), SongKey.Version(id: $0.id, artists: SongKey.artists($0.artists.map { $0.name }), durationSec: $0.durationMs / 1000))
+        }
+        let ids = Set(SongKey.Index(versions: versions).versionsOf(title: track.title,
+                      artists: track.artists.map { $0.name }, durationSec: track.durationMs / 1000).map { $0.id })
+        return tracks.values.filter { ids.contains($0.id) }
+    }
+
+    func isLiked(_ track: Track) -> Bool {
+        guard isFromMainAccount(track) else { return false }
+        if liked.contains(track.id) { return true }
+        return versions(of: track).contains { liked.contains($0.id) }
+    }
 
     func toggle(_ track: Track) {
         set(track, liked: !isLiked(track))
     }
 
     func set(_ track: Track, liked value: Bool) {
-        if value { liked.insert(track.id) } else { liked.remove(track.id) }
+        let affected = value ? [track] : ([track] + versions(of: track))
+        if value {
+            tracks[track.id] = track
+            liked.insert(track.id)
+        } else {
+            for item in affected {
+                liked.remove(item.id)
+                if let id = item.catalogId { liked.remove(FallbackIds.of(id)) }
+            }
+        }
         onLike?(track, value)
+        let ids = affected.map { $0.id }
         let db = database
         DispatchQueue.global(qos: .userInitiated).async {
             try? db.pool.write { d in
-                try SongStore.ensure(d, track)
-                try d.execute(sql: "UPDATE song SET liked = ?, likedDate = ? WHERE id = ?",
-                              arguments: [value ? 1 : 0, value ? SongStore.nowMs() : nil, track.id])
+                for item in affected { try SongStore.ensure(d, item) }
+                for id in ids {
+                    try d.execute(sql: "UPDATE song SET liked = ?, likedDate = ? WHERE id = ?",
+                                  arguments: [value ? 1 : 0, value ? SongStore.nowMs() : nil, id])
+                }
             }
         }
-        guard let id = track.catalogId, !id.isEmpty else { return }
-        // Куда уходит лайк (Android 2.3.0): только в основной, в основной и откуда трек (по умолчанию) или во все.
-        // Трек другого каталога лайкается тем же треком в каталоге аккаунта; чего там нет — пропускается.
+        guard let main = MainAccount.shared.main, MainAccount.shared.isLinked(main) else { return }
         let api = spotify
-        let targets = CrossCatalog.targets(for: id).filter { t in
-            t != .SPOTIFY || (settings.get(PK.spotifySyncLikes) ?? true)
-        }
         Task {
-            for t in targets {
-                guard let target = await CrossCatalog.trackFor(t, track: track, api: api) else { continue }
+            for item in affected {
+                guard let target = await CrossCatalog.trackFor(main, track: item, api: api, liked: value) else { continue }
+                guard main != .SPOTIFY || (settings.get(PK.spotifySyncLikes) ?? true) else { continue }
                 do {
                     if value { try await api.saveTrack(target) } else { try await api.removeTrack(target) }
                 } catch {
-                    // Аккаунт не принял — локальный лайк остаётся; следующая сверка покажет расхождение.
+                    continue
                 }
             }
         }
     }
 
-    /// Сверяет с аккаунтом Spotify треки, которые ещё не проверялись (сердечко на лайкнутых прямо в Spotify).
-    func refresh(_ tracks: [Track]) {
-        let fresh = tracks.filter { t in t.catalogId.map(syncs) == true && !checked.contains(t.id) }
+    func refresh(_ freshTracks: [Track]) {
+        let fresh = freshTracks.filter { isFromMainAccount($0) && $0.catalogId.map(syncs) == true && !checked.contains($0.id) }
         guard !fresh.isEmpty else { return }
         fresh.forEach { checked.insert($0.id) }
         let api = spotify
@@ -85,17 +129,25 @@ final class LikeManager: ObservableObject {
             guard let flags = try? await api.tracksSaved(fresh.compactMap { $0.catalogId }) else { return }
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
-                for t in fresh {
-                    guard let saved = flags[t.catalogId ?? ""] else { continue }
-                    if saved { self.liked.insert(t.id) }
+                for track in fresh {
+                    guard flags[track.catalogId ?? ""] == true else { continue }
+                    self.liked.insert(track.id)
+                    self.tracks[track.id] = track
                 }
             }
         }
     }
 
-    /// Треки, пришедшие из «Любимых треков» аккаунта, лайкнуты по определению.
     func markLiked(_ ids: [String]) {
         let new = ids.map(FallbackIds.of).filter { !liked.contains($0) }
         if !new.isEmpty { liked.formUnion(new) }
+    }
+
+    func markLiked(_ items: [SpotifyTrack]) {
+        markLiked(items.map { $0.id })
+        for item in items {
+            let track = Track(item)
+            if isFromMainAccount(track) { tracks[track.id] = track }
+        }
     }
 }

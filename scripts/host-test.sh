@@ -27,6 +27,7 @@ SOURCES=(
   Drxwnify/Spotify/AlbumCache.swift
   Drxwnify/Spotify/SpotifyTrackSorting.swift
   Drxwnify/Spotify/SpotifyAuth.swift
+  Drxwnify/Catalog/SongKey.swift
   Drxwnify/Catalog/YtmCatalog.swift
   Drxwnify/Resolver/AudioModels.swift
   Drxwnify/Resolver/FuzzyTrackMatch.swift

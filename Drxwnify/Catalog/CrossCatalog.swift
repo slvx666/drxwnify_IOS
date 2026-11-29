@@ -87,18 +87,8 @@ enum CrossCatalog {
         return match
     }
 
-    /// Куда уходит лайк трека по настройке «Куда уходит лайк».
+    /// Лайки принадлежат только основному аккаунту (Android `82934af`).
     static func targets(for catalogId: String) -> [CatalogSource] {
-        let m = MainAccount.shared
-        let origin = CatalogSource.of(catalogId)
-        let originOk = m.isLinked(origin) ? origin : nil
-        var list: [CatalogSource]
-        switch m.likeMode {
-        case .MAIN_ONLY: list = [m.main].compactMap { $0 }
-        case .MAIN_AND_SOURCE: list = [m.main, originOk].compactMap { $0 }
-        case .ALL: list = m.linked
-        }
-        var seen = Set<CatalogSource>()
-        return list.filter { seen.insert($0).inserted }
+        MainAccount.shared.main.map { [$0] } ?? []
     }
 }
