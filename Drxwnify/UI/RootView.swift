@@ -174,6 +174,7 @@ struct RootView: View {
     @ViewBuilder private var debugSheetContent: some View {
         switch env.debugSheet ?? "" {
         case "settings": SettingsScreen()
+        case "donate": DonateScreen()
         case "integrations": IntegrationsScreen(settings: env.prefs.settings)
         case "together": TogetherScreen()
         case "queue": QueueScreen()

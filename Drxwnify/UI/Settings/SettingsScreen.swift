@@ -29,6 +29,7 @@ struct SettingsScreen: View {
                 settingsLink(L("integrations"), "puzzlepiece", IntegrationsScreen(settings: env.prefs.settings))
                 settingsLink(L("app_update_title"), "arrow.down.app", AboutScreen())
                 settingsLink(L("suggest_title"), "lightbulb", SuggestionsScreen())
+                settingsLink(L("donate_title"), "heart", DonateScreen(), subtitle: L("donate_settings_desc"))
                 Toggle(isOn: Binding(get: { Concerts.isEnabled }, set: { enabled in
                     env.prefs.shared("concerts").setBool(enabled, for: "enabled")
                     if !enabled { ConcertAlerts.cancel() }
@@ -96,6 +97,40 @@ struct PrefChoice: View {
         Picker(selection: Binding(get: { settings.get(key) ?? defaultValue }, set: { settings.set(key, $0) }), label: Text(title)) {
             ForEach(options, id: \.0) { value, label in Text(label).tag(value) }
         }
+    }
+}
+
+struct DonateScreen: View {
+    private let donateURL = URL(string: "https://pay.cloudtips.ru/p/433a43ac")!
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 56))
+                    .foregroundColor(.accentColor)
+                Text(L("donate_headline"))
+                    .font(.title2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                Text(L("donate_text"))
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                Button(action: { UIApplication.shared.open(donateURL) }) {
+                    Label(L("donate_button"), systemImage: "heart.fill")
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .buttonStyle(.borderedProminent)
+                Text(L("donate_note"))
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+        }
+        .background(ThemeBackground())
+        .navigationTitle(L("donate_title"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

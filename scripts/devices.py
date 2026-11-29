@@ -37,6 +37,7 @@ SCREENS = {
     'search': ('search_input', 'search'),
     'library': ('library', 'library'),
     'settings': ('settings', 'settings'),
+    'donate': ('donate', 'donate'),
     'integrations': ('settings/integrations', 'integrations'),
     'together': ('settings/integrations/listen_together', 'together'),
     'queue': (None, 'queue'),
