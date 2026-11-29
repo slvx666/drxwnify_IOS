@@ -60,16 +60,18 @@ private struct TrackSelectionActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if selecting {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button(L("ios_done")) { finish() }
-                    }
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if selecting { Button(L("ios_done")) { finish() } }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if selecting {
                         Button(selected.count == tracks.count ? L("ios_select_none") : L("ios_select_all")) {
                             selected = selected.count == tracks.count ? [] : Set(tracks.map(\.id))
                         }
                     }
-                    ToolbarItemGroup(placement: .bottomBar) {
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    if selecting {
                         HStack(spacing: 0) {
                             action(L("ios_to_playlist"), "text.badge.plus") { adding = TrackBatch(tracks: picked) }
                             action(L("add_to_queue"), "text.append") {

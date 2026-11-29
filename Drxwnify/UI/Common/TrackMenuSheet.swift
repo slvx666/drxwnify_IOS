@@ -554,21 +554,30 @@ struct TrackContextMenu: ViewModifier {
     @EnvironmentObject private var env: AppEnvironment
 
     func body(content: Content) -> some View {
-        content
-            .contextMenu(menuItems: {
-                TrackMenuItems(track: track, isCurrent: isCurrent, navigate: open,
-                               addToPlaylist: addToPlaylist ?? { env.addToPlaylist = TrackBatch(tracks: [track]) },
-                               removeTitle: removeTitle, onRemove: onRemove, dialogs: dialogs)
-            }, preview: {
-                VStack(spacing: 10) {
-                    ArtworkView(url: track.artworkUrl, size: 220, cornerRadius: 12)
-                    Text(track.title).font(.headline).multilineTextAlignment(.center)
-                    Text(track.artistNames).font(.subheadline).foregroundColor(.secondary)
-                }
-                .padding()
-            })
-            .modifier(TrackMenuDialogsModifier(track: track, isCurrent: isCurrent,
-                                                   addToPlaylist: addToPlaylist, dialogs: dialogs))
+        Group {
+            if #available(iOS 16.0, *) {
+                content.contextMenu(menuItems: { menuItems }, preview: { preview })
+            } else {
+                content.contextMenu(menuItems: { menuItems })
+            }
+        }
+        .modifier(TrackMenuDialogsModifier(track: track, isCurrent: isCurrent,
+                                           addToPlaylist: addToPlaylist, dialogs: dialogs))
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        TrackMenuItems(track: track, isCurrent: isCurrent, navigate: open,
+                       addToPlaylist: addToPlaylist ?? { env.addToPlaylist = TrackBatch(tracks: [track]) },
+                       removeTitle: removeTitle, onRemove: onRemove, dialogs: dialogs)
+    }
+
+    @ViewBuilder private var preview: some View {
+        VStack(spacing: 10) {
+            ArtworkView(url: track.artworkUrl, size: 220, cornerRadius: 12)
+            Text(track.title).font(.headline).multilineTextAlignment(.center)
+            Text(track.artistNames).font(.subheadline).foregroundColor(.secondary)
+        }
+        .padding()
     }
 
     private func open(_ target: AppLinks.Target) {
