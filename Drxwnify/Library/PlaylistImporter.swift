@@ -206,7 +206,7 @@ final class PlaylistImporter: ObservableObject {
             if let a = try? await env.spotify.album(t.id) { job.ready += a.tracks.map { Track($0, album: a.simple) } }
         case .track:
             if let s = try? await env.spotify.track(t.id) { job.ready.append(Track(s)) }
-        case .artist:
+        case .artist, .collab:
             break
         }
     }
