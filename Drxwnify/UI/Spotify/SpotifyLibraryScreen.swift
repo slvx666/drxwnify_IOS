@@ -42,6 +42,7 @@ private struct SpotifyLibraryContent: View {
     @ObservedObject var library: LibraryStore
     @State private var localPlaylists: [LocalPlaylist] = []
     @State private var localArtists: [LocalArtist] = []
+    @State private var localAlbums: [LocalAlbum] = []
     @State private var summary = LibraryStore.Summary()
     @State private var creating = false
     @State private var searching = false
@@ -230,18 +231,19 @@ private struct SpotifyLibraryContent: View {
     private func reloadLocal() {
         let lib = library
         DispatchQueue.global(qos: .userInitiated).async {
-            let p = lib.playlists(), s = lib.summary(), a = lib.artists()
+            let p = lib.playlists(), s = lib.summary(), a = lib.artists(), albums = lib.albums()
             DispatchQueue.main.async {
                 localPlaylists = p
                 summary = s
                 localArtists = a
+                localAlbums = albums
             }
         }
     }
 
-    /// Альбомы с годами, дочитанными позже.
+    /// Альбомы с годами, дочитанными позже; без аккаунта — также сохранённые альбомы и артисты приложения.
     private var allEntries: [SpotifyLibraryEntry] {
-        (loader.value ?? []).map { e in
+        let account = (loader.value ?? []).map { e in
             // Как на Android: при Spotify вместо его «Любимых» — все лайки приложения (они включают лайки Spotify).
             // Пока лайков в приложении меньше, чем в Spotify (не импортированы), остаётся список аккаунта.
             if e.kind == .likedSongs, MainAccount.shared.main == .SPOTIFY, summary.liked > 0, summary.liked >= e.totalCount {
@@ -255,6 +257,21 @@ private struct SpotifyLibraryContent: View {
             c.year = y
             return c
         }
+        guard !isLinked else { return account }
+        let formatter = ISO8601DateFormatter()
+        func addedAt(_ timestamp: Int64?) -> String? {
+            timestamp.map { formatter.string(from: Date(timeIntervalSince1970: Double($0) / 1000)) }
+        }
+        let albums = localAlbums.map {
+            SpotifyLibraryEntry(kind: .album, id: $0.id, uri: SpotifyLibraryEntry.appAlbumPrefix + $0.id,
+                                name: $0.title, creator: $0.artistNames.isEmpty ? nil : $0.artistNames,
+                                imageUrl: $0.thumbnailUrl, addedAt: addedAt($0.addedAt), year: $0.year)
+        }
+        let artists = localArtists.map {
+            SpotifyLibraryEntry(kind: .artist, id: $0.id, uri: SpotifyLibraryEntry.appArtistPrefix + $0.id,
+                                name: $0.name, imageUrl: $0.thumbnailUrl, addedAt: addedAt($0.addedAt))
+        }
+        return albums + artists + account
     }
 
     /// Годы, из которых альбомы медиатеки, новые сверху: варианты фильтра.
@@ -345,20 +362,6 @@ private struct SpotifyLibraryContent: View {
             }
             if filter == .all || filter == .songs || filter == .playlists {
                 localSection
-            }
-            if (filter == .artists || filter == .all) && !isLinked {
-                ForEach(localArtists) { a in
-                    NavigationLink(destination: LocalArtistScreen(artist: a)) {
-                        HStack(spacing: 12) {
-                            ArtworkView(url: a.thumbnailUrl, size: 48, circle: true, placeholderSymbol: "person.fill")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(a.name).lineLimit(1)
-                                Text(LPlural("n_song", a.songCount)).font(.caption).foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                    .themedRow()
-                }
             }
             if grid && (filter == .all || filter == .playlists) {
                 ForEach(localPlaylists) { localPlaylistRow($0) }
@@ -572,7 +575,9 @@ private struct SpotifyLibraryContent: View {
     /// Годы, которых медиатека не дала, дочитываются по альбому, пока включён порядок «Год» (по 4 за раз).
     private func fillYears() {
         guard yearSort else { yearFilter = nil; return }
-        let missing = Array(Set(allEntries.filter { $0.kind == .album && $0.year == nil && !$0.id.isEmpty }.map { $0.id }))
+        let missing = Array(Set(allEntries.filter {
+            $0.kind == .album && $0.year == nil && !$0.id.isEmpty && !$0.uri.hasPrefix(SpotifyLibraryEntry.appAlbumPrefix)
+        }.map { $0.id }))
         guard !missing.isEmpty else { return }
         let api = env.spotify
         Task {
@@ -708,7 +713,11 @@ struct SpotifyLibraryEntryDestination: View {
         case .likedSongs where entry.uri == SpotifyLibraryEntry.appLikedUri: LocalTrackListScreen(kind: .liked)
         case .likedSongs: SpotifyLikedSongsScreen()
         case .playlist: SpotifyPlaylistScreen(playlistId: entry.id, name: entry.name, imageUrl: entry.imageUrl)
+        case .album where entry.uri.hasPrefix(SpotifyLibraryEntry.appAlbumPrefix):
+            LocalAlbumScreen(album: LocalAlbum(id: entry.id, title: entry.name, thumbnailUrl: entry.imageUrl, year: entry.year, songCount: entry.totalCount, artistNames: entry.creator ?? ""))
         case .album: SpotifyAlbumScreen(albumId: entry.id, name: entry.name)
+        case .artist where entry.uri.hasPrefix(SpotifyLibraryEntry.appArtistPrefix):
+            LocalArtistScreen(artist: LocalArtist(id: entry.id, name: entry.name, thumbnailUrl: entry.imageUrl, spotifyId: nil, songCount: 0))
         case .artist: SpotifyArtistScreen(artistId: entry.id, name: entry.name)
         case .folder: SpotifyFolderScreen(folderUri: entry.uri, name: entry.name)
         }

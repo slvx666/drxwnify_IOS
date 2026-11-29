@@ -124,6 +124,8 @@ struct SpotifyLibraryEntry: Codable, Hashable, Identifiable {
     enum Kind: String, Codable { case playlist = "PLAYLIST", album = "ALBUM", artist = "ARTIST", likedSongs = "LIKED_SONGS", folder = "FOLDER" }
     /// «Любимые треки» приложения (все лайки), как `APP_LIKED_URI` на Android.
     static let appLikedUri = "meld:liked"
+    static let appAlbumPrefix = "meld:album:"
+    static let appArtistPrefix = "meld:artist:"
 
     var kind: Kind
     var id: String

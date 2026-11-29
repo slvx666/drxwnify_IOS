@@ -49,6 +49,7 @@ SCREENS = {
     'recognitionhistory': ('recognition_history', 'recognitionhistory'),
     'cache': ('cache_playlist/cache', 'cache'),
     'localfiles': (None, 'localfiles'),
+    'localalbum': (None, 'localalbum:first'),
     'import': ('import_playlist', 'import'),
     'soundcloudimport': ('soundcloud_import', 'soundcloudimport'),
     'alarm': ('settings/player', 'alarm'),

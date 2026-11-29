@@ -12,7 +12,7 @@ powershell -ExecutionPolicy Bypass -File ios\scripts\sim.ps1 shot home      # �
 ```
 
 - `sim.ps1 shot <экран> [имя]` — перезапуск приложения с `DRX_SCREEN=<экран>` и скриншот. Экраны — `RootView.runDebugScreen`:
-  `home`, `search`, `search:<запрос>`, `library`, `library:<фильтр>`, `player`, `track:<id>`, `album:<id>`, `artist:<id>`, `playlist:<id>`,
+  `home`, `search`, `search:<запрос>`, `library`, `library:<фильтр>`, `player`, `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `playlist:<id>`,
   `settings`, `integrations`, `together`, `stats`, `history`, `concerts`, `newreleases`, `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`,
   `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`, `friendlikes:<pubkey>`; `-` — без экрана.
 - `sim.ps1 url "drxwnify://…" [имя]` — открыть ссылку в запущенном приложении и снять.

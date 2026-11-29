@@ -117,7 +117,7 @@
   После каждого действия смотреть `ios/out/compare/ios-now.png`. Владелец может сам трогать телефон —
   **перед каждым нажатием свежий скриншот**.
 - Экраны `DRX_SCREEN` — `RootView.runDebugScreen` (`home|search|library|player|settings|integrations|together|stats|history|concerts|newreleases|recognition|recognitionhistory|cache|localfiles|import|soundcloudimport|alarm|youtube|sponsorblock|sources|spectrum`,
-  `search:<запрос>`, `library:<фильтр>`, `track:<id>`, `album:<id>`, `artist:<id>`, `playlist:<id>`, `friendlikes:<pubkey>`). **Каждый новый экран добавлять туда**
+  `search:<запрос>`, `library:<фильтр>`, `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `playlist:<id>`, `friendlikes:<pubkey>`). **Каждый новый экран добавлять туда**
   и в `SCREENS` в `devices.py` (пара «маршрут Android → DRX_SCREEN»), иначе его не проверить без нажатий.
 - Установка сборки: `powershell -ExecutionPolicy Bypass -File ios\scripts\install.ps1` (подпись `D:\tools\plume\plumesign.exe`,
   сам закрывает приложение перед установкой — иначе установка молча висит). Подпись живёт 7 дней.
@@ -219,7 +219,7 @@
 | `explore`, `browse/{id}`, `youtube_browse`, `online_playlist`, `artist/{id}/items` (YouTube Music) | — | ❌ нужны для YouTube Music основным аккаунтом (этап D) |
 | Поиск `search/*`, `OnlineSearchResult`, `SourceSearchResult`, `LocalSearchScreen` | `SearchScreen`, `SourceSearch`, `YtmCatalog` | ◐ прямой поиск по источникам перенесён (ждёт сборки); локальный поиск по библиотеке; очередь из найденных треков (2.4.0); YouTube Music: песни, видео, альбомы, артисты и плейлисты перенесены (ждут сборки); подкасты — этап F |
 | `recognition`, `recognition_history` | `RecognitionScreen` | ◐ новое, проверить (этап A) |
-| Библиотека `LibraryScreen`, `SpotifyLibraryScreen`, `library/*` | `LibraryScreen`, `LibrarySections`, `LocalScreens` | ◐ вкладки других аккаунтов, сортировка/фильтр по году, пометки «нет в аккаунте» ❌ |
+| Библиотека `LibraryScreen`, `SpotifyLibraryScreen`, `library/*` | `LibraryScreen`, `LibrarySections`, `LocalScreens` | ◐ вкладки других аккаунтов, сортировка/фильтр по году и пометки «нет в аккаунте» есть; локальные альбомы добавлены (ждут сборки) |
 | `LibraryPodcastsScreen`, `online_podcast` | — | ❌ подкасты (YouTube) |
 | `spotify_folder`, `spotify_liked_songs`, `spotify_playlist`, `spotify_album`, `spotify_artist` | `SpotifyDetailScreens` | ◐ сверить |
 | `local_playlist`, `auto_playlist`, `top_playlist`, `cache_playlist` | `LocalPlaylistScreen`, `LocalTrackListScreen`, `CachePlaylistScreen` | ◐ обложка своего плейлиста из фото (`CoverPickerDialog`, `CustomThumbnailMenu`; на iOS `PHPickerViewController`) ❌ |

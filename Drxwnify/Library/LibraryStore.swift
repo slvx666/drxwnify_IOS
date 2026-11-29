@@ -30,6 +30,7 @@ struct LocalArtist: Identifiable, Hashable {
     var thumbnailUrl: String?
     var spotifyId: String?
     var songCount: Int
+    var addedAt: Int64? = nil
 }
 
 struct LocalAlbum: Identifiable, Hashable {
@@ -38,6 +39,8 @@ struct LocalAlbum: Identifiable, Hashable {
     var thumbnailUrl: String?
     var year: Int?
     var songCount: Int
+    var artistNames: String = ""
+    var addedAt: Int64? = nil
 }
 
 enum SongSort: String, CaseIterable {
@@ -201,11 +204,11 @@ final class LibraryStore: ObservableObject {
     func artists() -> [LocalArtist] {
         read([]) { db in
             try Row.fetchAll(db, sql: """
-                SELECT a.id, a.name, a.thumbnailUrl, a.spotifyId,
+                SELECT a.id, a.name, a.thumbnailUrl, a.spotifyId, a.bookmarkedAt AS addedAt,
                        (SELECT COUNT(*) FROM song_artist_map m JOIN song s ON s.id = m.songId
                         WHERE m.artistId = a.id AND (s.liked = 1 OR s.inLibrary IS NOT NULL OR s.totalPlayTime > 0)) AS n
                 FROM artist a WHERE a.bookmarkedAt IS NOT NULL OR n > 0 ORDER BY a.name COLLATE NOCASE LIMIT 3000
-                """).map { LocalArtist(id: $0["id"], name: $0["name"], thumbnailUrl: $0["thumbnailUrl"], spotifyId: $0["spotifyId"], songCount: $0["n"]) }
+                """).map { LocalArtist(id: $0["id"], name: $0["name"], thumbnailUrl: $0["thumbnailUrl"], spotifyId: $0["spotifyId"], songCount: $0["n"], addedAt: $0["addedAt"]) }
         }
     }
 
@@ -221,10 +224,14 @@ final class LibraryStore: ObservableObject {
     func albums() -> [LocalAlbum] {
         read([]) { db in
             try Row.fetchAll(db, sql: """
-                SELECT id, title, thumbnailUrl, year, songCount FROM album
-                WHERE bookmarkedAt IS NOT NULL OR inLibrary IS NOT NULL OR likedDate IS NOT NULL
-                ORDER BY COALESCE(bookmarkedAt, likedDate, inLibrary) DESC LIMIT 3000
-                """).map { LocalAlbum(id: $0["id"], title: $0["title"], thumbnailUrl: $0["thumbnailUrl"], year: $0["year"], songCount: $0["songCount"]) }
+                SELECT al.id, al.title, al.thumbnailUrl, al.year, al.songCount,
+                       COALESCE(al.bookmarkedAt, al.likedDate, al.inLibrary) AS addedAt,
+                       (SELECT GROUP_CONCAT(a.name, ', ') FROM album_artist_map m
+                        JOIN artist a ON a.id = m.artistId WHERE m.albumId = al.id ORDER BY m.`order`) AS artistNames
+                FROM album al
+                WHERE al.bookmarkedAt IS NOT NULL OR al.inLibrary IS NOT NULL OR al.likedDate IS NOT NULL
+                ORDER BY addedAt DESC LIMIT 3000
+                """).map { LocalAlbum(id: $0["id"], title: $0["title"], thumbnailUrl: $0["thumbnailUrl"], year: $0["year"], songCount: $0["songCount"], artistNames: $0["artistNames"] ?? "", addedAt: $0["addedAt"]) }
         }
     }
 

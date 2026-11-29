@@ -130,7 +130,7 @@ struct RootView: View {
     }
 
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
-    /// `track:<id>`, `album:<id>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
+    /// `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
     /// `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`, `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`,
     /// `friendlikes:<pubkey>`.
     private func runDebugScreen() {
@@ -165,6 +165,7 @@ struct RootView: View {
             case "album": env.linkTarget = AppLinks.Target(kind: .album, id: arg, title: nil, by: nil)
             case "artist": env.linkTarget = AppLinks.Target(kind: .artist, id: arg, title: nil, by: nil)
             case "playlist": env.linkTarget = AppLinks.Target(kind: .playlist, id: arg, title: nil, by: nil)
+            case "localalbum": env.debugSheet = raw
             #if DEBUG
             case "menu":
                 env.trackMenu = TrackMenuRequest(track: player.current ?? Track(
@@ -201,6 +202,14 @@ struct RootView: View {
         case "spectrum": SpectrumSheet(track: player.current ?? Track(
             id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
             albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
+        case let route where route.hasPrefix("localalbum:"):
+            let id = String(route.dropFirst("localalbum:".count))
+            let albums = env.library.albums()
+            if let album = id == "first" ? albums.first : albums.first(where: { $0.id == id }) {
+                LocalAlbumScreen(album: album)
+            } else {
+                Text(L("no_results_found"))
+            }
         case let route where route.hasPrefix("friendlikes:"):
             FriendLikesScreen(pubkey: String(route.dropFirst("friendlikes:".count)))
         default: Text(env.debugSheet ?? "")

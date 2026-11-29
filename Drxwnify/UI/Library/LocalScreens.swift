@@ -342,6 +342,43 @@ private struct HistoryContent: View {
     }
 }
 
+struct LocalAlbumScreen: View {
+    let album: LocalAlbum
+    @EnvironmentObject private var env: AppEnvironment
+    @State private var tracks: [Track] = []
+
+    private var detail: String {
+        let count = tracks.isEmpty ? album.songCount : tracks.count
+        return [album.year.map(String.init), count > 0 ? LPlural("n_song", count) : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        SelectableTrackList {
+            SpotifyHeader(imageUrl: album.thumbnailUrl, title: album.title,
+                          subtitle: album.artistNames.isEmpty ? nil : album.artistNames, detail: detail)
+            TrackPlayShuffleRow(tracks: tracks, queueTitle: album.title)
+            ForEach(Array(tracks.enumerated()), id: \.offset) { i, track in
+                TrackRow(track: track, context: tracks, index: i, queueTitle: album.title)
+            }
+            Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
+        }
+        .listStyle(PlainListStyle())
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: reload)
+        .onChange(of: env.library.revision) { _ in reload() }
+    }
+
+    private func reload() {
+        let library = env.library, id = album.id
+        DispatchQueue.global(qos: .userInitiated).async {
+            let list = library.albumSongs(id)
+            DispatchQueue.main.async { tracks = list }
+        }
+    }
+}
+
 /// Локальный артист: его треки из своей библиотеки и переход на страницу каталога, если она известна.
 struct LocalArtistScreen: View {
     let artist: LocalArtist
