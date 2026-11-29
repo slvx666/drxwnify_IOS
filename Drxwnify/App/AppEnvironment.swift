@@ -82,6 +82,10 @@ final class AppEnvironment: ObservableObject {
         LocalLikes.configure(api: spotify, database: database, audio: audio)
         let dl = downloads
         let lib = library
+        player.onBrokenDownload = { track in
+            dl.remove([track.id])
+            dl.download([track])
+        }
         player.localAudio = { track in
             if let url = dl.fileURL(track.id), let item = dl.item(track.id) {
                 let provider = AudioProviderId(rawValue: item.provider) ?? .SOUNDCLOUD

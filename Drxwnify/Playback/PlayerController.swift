@@ -440,6 +440,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     /// Скачанный файл трека, если он есть: тогда звук в сети не ищется (офлайн).
     var localAudio: ((Track) -> ResolvedAudio?)?
+    var onBrokenDownload: ((Track) -> Void)?
 
     private func resolve(_ track: Track) async throws -> ResolvedAudio {
         if let local = await MainActor.run(body: { self.localAudio?(track) }) { return local }
@@ -605,6 +606,14 @@ final class PlayerController: NSObject, ObservableObject {
         switch item.status {
         case .readyToPlay:
             let d = item.duration.seconds
+            if servingLocal, (!d.isFinite || d <= 0), let index = currentIndex, let track = current, track.durationMs >= 60_000 {
+                let at = position
+                let play = wantsPlay || isPlaying
+                onBrokenDownload?(track)
+                AudioDiagnostics.shared.log("RECOVER", "Повторная загрузка файла без длительности: \(track.title)")
+                load(index, autoplay: play, startAt: at, isRetry: true)
+                return
+            }
             if d.isFinite && d > 0 { duration = d }
             updateNowPlaying()
             // Источник не сообщил битрейт и замер по размеру не удался — берём оценку AVFoundation.
