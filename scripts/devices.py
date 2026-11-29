@@ -158,7 +158,7 @@ def ios_shot(path):
 
 def ios_buttons():
     tree = wda('GET', '/source?format=json', timeout=60)['value']
-    kinds = {'Button', 'Cell', 'Link', 'Switch', 'TextField', 'SearchField', 'SecureTextField', 'Slider', 'SegmentedControl', 'Tab'}
+    kinds = {'Button', 'Cell', 'Link', 'Switch', 'TextField', 'TextView', 'SearchField', 'SecureTextField', 'Slider', 'SegmentedControl', 'Tab'}
     scr = tree.get('rect', {})
     sw, sh = scr.get('width', 375), scr.get('height', 667)
     s = ios_scale()
@@ -174,6 +174,20 @@ def ios_buttons():
             walk(c)
     walk(tree)
     return out
+
+
+def ios_type(text):
+    sid = wda_session()
+    result = wda('POST', f'/session/{sid}/elements', {
+        'using': 'predicate string',
+        'value': "type == 'XCUIElementTypeTextView' AND visible == 1",
+    }, timeout=30)
+    elements = result.get('value') or []
+    if elements:
+        eid = elements[0].get('ELEMENT') or elements[0].get('element-6066-11e4-a52e-4f735466cecf')
+        wda('POST', f'/session/{sid}/element/{eid}/value', {'value': list(text)})
+    else:
+        wda('POST', f'/session/{sid}/wda/keys', {'value': list(text)})
 
 
 def ios_tap(x, y):
@@ -353,7 +367,7 @@ def device_cmd(dev, args):
         if dev == 'android':
             adb('shell', 'input', 'text', text.replace(' ', '%s'))
         else:
-            wda('POST', f'/session/{wda_session()}/wda/keys', {'value': list(text)})
+            ios_type(text)
     elif op == 'back':
         if dev == 'android':
             adb('shell', 'input', 'keyevent', '4')
