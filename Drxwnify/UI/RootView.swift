@@ -84,7 +84,7 @@ struct RootView: View {
                 .preferredColorScheme(.dark)
                     .modifier(ThemedRoot(theme: AppTheme.current))
             })
-            // Меню трека, «в плейлист», выбор треков — с корня, пока поверх не открыт другой лист (см. GlobalSheets).
+            // Отладочное меню трека, «в плейлист», выбор треков — с корня, пока поверх не открыт другой лист.
             .modifier(GlobalSheets(level: 0))
             .background(EmptyView().sheet(item: Binding(get: { suggestions.replies.first }, set: { _ in })) { reply in
                 SuggestionReplySheet(reply: reply).preferredColorScheme(.dark)
@@ -153,10 +153,12 @@ struct RootView: View {
             case "album": env.linkTarget = AppLinks.Target(kind: .album, id: arg, title: nil, by: nil)
             case "artist": env.linkTarget = AppLinks.Target(kind: .artist, id: arg, title: nil, by: nil)
             case "playlist": env.linkTarget = AppLinks.Target(kind: .playlist, id: arg, title: nil, by: nil)
+            #if DEBUG
             case "menu":
                 env.trackMenu = TrackMenuRequest(track: player.current ?? Track(
                     id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
                     albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
+            #endif
             case "friendlikes": env.debugSheet = raw
             case "close": env.linkTarget = nil; env.debugSheet = nil; showPlayer = false
             default: env.debugSheet = key
@@ -169,6 +171,7 @@ struct RootView: View {
         case "settings": SettingsScreen()
         case "integrations": IntegrationsScreen(settings: env.prefs.settings)
         case "together": TogetherScreen()
+        case "queue": QueueScreen()
         case "stats": StatsScreen()
         case "newreleases": NewReleasesScreen()
         case "history": HistoryScreen()
@@ -428,10 +431,9 @@ extension View {
     }
 }
 
-/// Общие листы: меню трека, «Добавить в плейлист», выбор треков. Показывает их только самый верхний открытый экран:
-/// корень (`level` 0) или лист поверх него (`level` 1 — экран по ссылке, отладочный лист). Раньше их всегда показывал корень,
-/// и «⋮» у трека внутри альбома, открытого листом, на iOS 26 закрывало альбом, а на iOS 15–25 не открывалось вовсе
-/// (лист не может показать второй лист поверх своего же) — кнопка казалась неработающей до перезапуска.
+/// Общие листы: «Добавить в плейлист», выбор треков и отладочное меню `DRX_SCREEN`. Показывает их только самый верхний
+/// открытый экран: корень (`level` 0) или лист поверх него (`level` 1 — экран по ссылке, отладочный лист).
+/// Рабочие меню треков используют системные `Menu`/`contextMenu` непосредственно в строках.
 struct GlobalSheets: ViewModifier {
     let level: Int
     @EnvironmentObject private var env: AppEnvironment
@@ -441,14 +443,15 @@ struct GlobalSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            #if DEBUG
             .background(EmptyView().sheet(item: Binding(get: { active ? env.trackMenu : nil },
                                                         set: { if $0 == nil { env.trackMenu = nil } })) { req in
-                TrackMenuSheet(track: req.track,
-                               isCurrent: player.current?.id == req.track.id,
-                               navigate: { env.linkTarget = $0 },
-                               addToPlaylist: { env.addToPlaylist = TrackBatch(tracks: [req.track]) },
-                               removeTitle: req.removeTitle,
-                               onRemove: req.onRemove)
+                DebugTrackMenuSheet(track: req.track,
+                                    isCurrent: player.current?.id == req.track.id,
+                                    navigate: { env.linkTarget = $0 },
+                                    addToPlaylist: { env.addToPlaylist = TrackBatch(tracks: [req.track]) },
+                                    removeTitle: req.removeTitle,
+                                    onRemove: req.onRemove)
                     .environmentObject(env)
                     .environmentObject(player)
                     .environmentObject(env.likes)
@@ -457,6 +460,7 @@ struct GlobalSheets: ViewModifier {
                     .modifier(ThemedRoot(theme: AppTheme.current))
                     .modifier(MediumSheet())
             })
+            #endif
             .background(EmptyView().sheet(item: Binding(get: { active ? env.trackSelection : nil },
                                                         set: { if $0 == nil { env.trackSelection = nil } })) { batch in
                 TrackSelectionSheet(tracks: batch.tracks)

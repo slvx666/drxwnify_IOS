@@ -118,9 +118,11 @@ struct QueueScreen: View {
             }
             Spacer(minLength: 4)
             Text(formatDuration(ms: track.durationMs)).font(.caption.monospacedDigit()).foregroundColor(.secondary)
+            TrackMoreButton(track: track, isCurrent: isCurrent)
         }
         .contentShape(Rectangle())
         .onTapGesture { player.jump(to: index) }
+        .trackContextMenu(track, isCurrent: isCurrent)
         .listRowBackground(isCurrent ? Color.accentColor.opacity(0.18) : Color.clear)
     }
 

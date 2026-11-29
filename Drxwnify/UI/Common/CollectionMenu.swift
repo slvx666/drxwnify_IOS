@@ -70,3 +70,44 @@ struct CollectionMenuButton: View {
         if let url = PlaylistExporter.file(text, name: title.isEmpty ? "Drxwnify" : title, ext: ext) { shareItems = [url] }
     }
 }
+
+struct ArtistMenuButton: View {
+    let shareText: String
+    var hasTracks = false
+    var following: Bool? = nil
+    var busy = false
+    let play: () -> Void
+    let shuffle: () -> Void
+    let radio: () -> Void
+    let toggleFollow: () -> Void
+    @State private var showShare = false
+
+    var body: some View {
+        Menu {
+            Section {
+                Button(action: play) { Label(L("play"), systemImage: "play") }
+                    .disabled(!hasTracks || busy)
+                Button(action: shuffle) { Label(L("shuffle"), systemImage: "shuffle") }
+                    .disabled(!hasTracks || busy)
+                Button(action: radio) { Label(L("radio"), systemImage: "dot.radiowaves.left.and.right") }
+                    .disabled(!hasTracks || busy)
+            }
+            Section {
+                Button(action: toggleFollow) {
+                    Label(L(following == true ? "subscribed" : "subscribe"),
+                          systemImage: following == true ? "person.fill.checkmark" : "person.badge.plus")
+                }
+                .disabled(following == nil)
+                Button(action: { showShare = true }) {
+                    Label(L("share"), systemImage: "square.and.arrow.up")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis").rotationEffect(.degrees(90))
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 38, height: 38)
+                .contentShape(Rectangle())
+        }
+        .sheet(isPresented: $showShare) { ShareSheet(items: [shareText]) }
+    }
+}

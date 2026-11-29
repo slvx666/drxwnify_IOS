@@ -17,7 +17,6 @@ struct PlayerScreen: View {
     @State private var showSources = false
     @State private var showLyrics = false
     @State private var shareItems: [Any]?
-    @State private var showMenu = false
     /// Прослушивания Spotify у играющего трека (из ответа альбома, как на Android 2.1.5).
     @State private var plays: Int?
     @State private var showCover = false
@@ -60,7 +59,12 @@ struct PlayerScreen: View {
         .cappedDynamicType()
         .background(AppTheme.rowBackground.ignoresSafeArea())
         .sheet(isPresented: $showQueue) {
-            QueueScreen().environmentObject(player).themedSheet()
+            QueueScreen()
+                .environmentObject(env)
+                .environmentObject(player)
+                .environmentObject(likes)
+                .environmentObject(downloads)
+                .themedSheet()
         }
         .background(EmptyView().sheet(isPresented: $showSources) {
             SourcePickerScreen().environmentObject(player).themedSheet()
@@ -68,19 +72,6 @@ struct PlayerScreen: View {
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
             ShareSheet(items: shareItems ?? [])
         }
-        .background(EmptyView().sheet(isPresented: $showMenu) {
-            if let t = player.current {
-                TrackMenuSheet(track: t, isCurrent: true, navigate: { open($0) },
-                               addToPlaylist: { open(nil) { env.addToPlaylist = TrackBatch(tracks: [t]) } },
-                               changeVersion: { showSources = true })
-                    .environmentObject(env)
-                    .environmentObject(player)
-                    .environmentObject(likes)
-                    .environmentObject(downloads)
-                    .themedSheet()
-                    .modifier(MediumSheet())
-            }
-        })
         .background(EmptyView().sheet(isPresented: $showShare) {
             if let t = player.current {
                 SendTracksSheet(tracks: [t], addToPlaylist: { open(nil) { env.addToPlaylist = TrackBatch(tracks: [t]) } })
@@ -427,12 +418,11 @@ struct PlayerScreen: View {
                 withAnimation(.easeInOut(duration: 0.2)) { showVolumeBar.toggle() }
             }
             Spacer()
-            Button(action: { showMenu = true }) {
-                Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.system(size: 18)).frame(width: 44, height: 44)
-                    .foregroundColor(.primary)
-                    .adaptiveGlassCircle(classicFill: Color.secondary.opacity(0.2))
+            if let track = player.current {
+                TrackMoreButton(track: track, isCurrent: true, navigate: { open($0) },
+                                addToPlaylist: { open(nil) { env.addToPlaylist = TrackBatch(tracks: [track]) } },
+                                changeVersion: { DispatchQueue.main.async { showSources = true } }, prominent: true)
             }
-            .buttonStyle(PlainButtonStyle())
         }
         .padding(.horizontal, -8)
     }

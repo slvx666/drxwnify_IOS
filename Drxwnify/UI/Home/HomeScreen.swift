@@ -270,7 +270,7 @@ struct ForYouGrid: View {
                 .overlay(playing.catalogId == t.id ? RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 3) : nil)
                 .contentShape(Rectangle())
                 .onTapGesture { play(t) }
-                .onLongPressGesture { env.trackMenu = TrackMenuRequest(track: Track(t)) }
+                .trackContextMenu(Track(t))
         case .dice:
             Button(action: dice) {
                 ZStack {
@@ -322,7 +322,7 @@ struct TrackCardsRow: View {
         .frame(width: cardWidth, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { player.play(tracks.map { Track($0) }, startIndex: index, title: title, origin: .list) }
-        .onLongPressGesture { env.trackMenu = TrackMenuRequest(track: Track(t)) }
+        .trackContextMenu(Track(t))
     }
 }
 

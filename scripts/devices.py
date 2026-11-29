@@ -39,6 +39,7 @@ SCREENS = {
     'settings': ('settings', 'settings'),
     'integrations': ('settings/integrations', 'integrations'),
     'together': ('settings/integrations/listen_together', 'together'),
+    'queue': (None, 'queue'),
     'stats': ('stats', 'stats'),
     'history': ('history', 'history'),
     'concerts': ('concerts', 'concerts'),

@@ -42,8 +42,10 @@ final class AppEnvironment: ObservableObject {
         get { showTogetherSubject.value }
         set { if newValue != showTogetherSubject.value { showTogetherSubject.send(newValue) } }
     }
-    /// Открытое меню трека (лист в `RootView`).
+    #if DEBUG
+    /// Открытое меню трека для автоматического маршрута `DRX_SCREEN`.
     @Published var trackMenu: TrackMenuRequest?
+    #endif
     /// Открытое выделение треков (лист в `RootView`).
     @Published var trackSelection: TrackBatch?
 

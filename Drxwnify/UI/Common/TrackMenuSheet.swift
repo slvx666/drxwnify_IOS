@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Запрос меню трека из любого списка (лист открывает `RootView`).
+#if DEBUG
+/// Запрос меню трека для автоматического маршрута `DRX_SCREEN`.
 struct TrackMenuRequest: Identifiable {
     let id = UUID()
     let track: Track
@@ -9,9 +10,8 @@ struct TrackMenuRequest: Identifiable {
     var onRemove: (() -> Void)? = nil
 }
 
-/// Меню трека нижним листом, как `ui/menu/PlayerMenu.kt` / `SongMenu`: шапка с обложкой и лайком,
-/// дальше карточки пунктов в порядке Android.
-struct TrackMenuSheet: View {
+/// Отладочный лист для скриншотов; рабочий интерфейс использует `TrackMenuItems` в системных меню.
+struct DebugTrackMenuSheet: View {
     let track: Track
     /// Трек сейчас играет: показывать «Изменить версию трека».
     var isCurrent = false
@@ -274,6 +274,317 @@ struct TrackMenuSheet: View {
         close { navigate(target) }
     }
 }
+#endif
+
+enum TrackMenuDialog: String, Identifiable {
+    case share, info, spectrum, audio, clip, equalizer, version, export
+    var id: String { rawValue }
+}
+
+final class TrackMenuDialogState: ObservableObject {
+    @Published var active: TrackMenuDialog?
+    @Published var exportURLs: [URL] = []
+
+    func present(_ dialog: TrackMenuDialog) {
+        DispatchQueue.main.async { self.active = dialog }
+    }
+}
+
+struct TrackMenuItems: View {
+    let track: Track
+    var isCurrent = false
+    let navigate: (AppLinks.Target) -> Void
+    var addToPlaylist: (() -> Void)? = nil
+    var changeVersion: (() -> Void)? = nil
+    var removeTitle: String? = nil
+    var onRemove: (() -> Void)? = nil
+    @ObservedObject var dialogs: TrackMenuDialogState
+
+    @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var likes: LikeManager
+    @EnvironmentObject private var downloads: DownloadManager
+    @ObservedObject private var blocked = BlockedTracks.shared
+    @State private var vkLooking: String?
+    @State private var vkMissing = Set<String>()
+
+    var body: some View {
+        Section {
+            Button(action: { likes.toggle(track); UIImpactFeedbackGenerator(style: .light).impactOccurred() }) {
+                HStack(spacing: 10) {
+                    ArtworkView(url: track.artworkUrl, size: 40, cornerRadius: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title).lineLimit(1)
+                        Text(track.artistNames).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: isLiked ? "heart.fill" : "heart")
+                        .foregroundColor(isLiked ? .red : .secondary)
+                }
+            }
+        }
+        Section {
+            Button(action: { player.playNext([track]) }) {
+                Label(L("queue_play_next"), systemImage: "text.insert")
+            }
+            Button(action: { player.addToQueue([track]) }) {
+                Label(L("add_to_queue"), systemImage: "text.append")
+            }
+            Button(action: { player.play([track], title: L("radio"), origin: .album) }) {
+                Label(L("start_radio"), systemImage: "dot.radiowaves.left.and.right")
+            }
+        }
+        Section {
+            Menu {
+                Button(action: { likes.toggle(track) }) {
+                    Label(L(likeKey), systemImage: isLiked ? "heart.slash" : "heart")
+                }
+                if let add = addToPlaylist {
+                    Button(action: add) { Label(L("add_to_playlist"), systemImage: "text.badge.plus") }
+                }
+            } label: {
+                Label(L("ios_menu_add"), systemImage: "plus")
+            }
+            Menu {
+                downloadItem
+                if downloads.isDownloaded(track.id) {
+                    Button(action: {
+                        dialogs.exportURLs = downloads.exportCopies([track])
+                        dialogs.present(.export)
+                    }) {
+                        Label(L("ios_save_to_files"), systemImage: "folder")
+                    }
+                }
+            } label: {
+                Label(L("action_download"), systemImage: "arrow.down.to.line")
+            }
+            Button(action: { dialogs.present(.share) }) {
+                Label(L("share"), systemImage: "arrowshape.turn.up.right")
+            }
+        }
+        Section {
+            Menu {
+                ForEach(track.artists.filter { !($0.id ?? "").isEmpty }, id: \.self) { artist in
+                    Button(artist.name) {
+                        navigate(AppLinks.Target(kind: .artist, id: artist.id ?? "", title: artist.name, by: nil))
+                    }
+                }
+                if let albumId = track.albumId, !albumId.isEmpty, track.catalogId != nil {
+                    Button(track.albumName ?? L("view_album")) {
+                        navigate(AppLinks.Target(kind: .album, id: albumId, title: track.albumName, by: nil))
+                    }
+                }
+                if VkIds.fullId(track.catalogId) != nil {
+                    if (track.albumId ?? "").isEmpty {
+                        Button(vkLooking == "album" ? L("vk_go_finding_album") : (vkMissing.contains("album") ? L("vk_go_album_not_found") : L("view_album"))) {
+                            vkGo(album: true)
+                        }
+                    }
+                    if !track.artists.contains(where: { !($0.id ?? "").isEmpty }) {
+                        Button(vkLooking == "artist" ? L("vk_go_finding_artist") : (vkMissing.contains("artist") ? L("vk_go_artist_not_found") : track.artistNames)) {
+                            vkGo(album: false)
+                        }
+                    }
+                }
+            } label: {
+                Label(L("ios_menu_go"), systemImage: "arrow.up.forward.app")
+            }
+            Menu {
+                if isCurrent {
+                    Button(action: { if let change = changeVersion { change() } else { dialogs.present(.version) } }) {
+                        Label(L("track_version"), systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    Button(action: { dialogs.present(.equalizer) }) {
+                        Label(L("equalizer"), systemImage: "slider.vertical.3")
+                    }
+                    Button(action: { dialogs.present(.audio) }) {
+                        Label(L("advanced"), systemImage: "slider.horizontal.3")
+                    }
+                }
+                Button(action: { dialogs.present(.spectrum) }) {
+                    Label(L("spectrum_full"), systemImage: "waveform.path.ecg")
+                }
+            } label: {
+                Label(L("ios_menu_sound"), systemImage: "waveform")
+            }
+            Menu {
+                Button(action: { dialogs.present(.info) }) {
+                    Label(L("track_info"), systemImage: "info.circle")
+                }
+                Button(action: { dialogs.present(.clip) }) {
+                    Label(L("video_clip_download"), systemImage: "film")
+                }
+                if ListenTogetherClient.shared.roomState != nil {
+                    Button(action: listenTogether) {
+                        Label(L("ios_listen_together_suggest"), systemImage: "person.2.wave.2")
+                    }
+                }
+                Button(action: { blocked.set([track], blocked: !isBlocked) }) {
+                    Label(L(isBlocked ? "ios_unblock" : "ios_block"), systemImage: isBlocked ? "checkmark.circle" : "nosign")
+                }
+                if let title = removeTitle, let remove = onRemove {
+                    Button(role: .destructive, action: remove) {
+                        Label(title, systemImage: "minus.circle")
+                    }
+                }
+            } label: {
+                Label(L("more_options"), systemImage: "ellipsis")
+            }
+        }
+        .onAppear { likes.refresh([track]) }
+    }
+
+    private var isBlocked: Bool { blocked.isBlocked(track) }
+    private var isLiked: Bool { likes.isLiked(track) }
+    private var likeKey: String {
+        if env.spotify.vkIsSource { return isLiked ? "like_remove_vk" : "like_add_vk" }
+        if env.spotify.yandexIsSource { return isLiked ? "like_remove_yandex" : "like_add_yandex" }
+        return isLiked ? "like_remove_spotify" : "like_add_spotify"
+    }
+
+    @ViewBuilder private var downloadItem: some View {
+        switch downloads.states[track.id] {
+        case .done:
+            Button(action: { downloads.remove([track.id]) }) {
+                Label(L("remove_download"), systemImage: "trash")
+            }
+        case .downloading(let progress):
+            Button(action: { downloads.cancel(track.id) }) {
+                Label("\(L("cancel_download")) · \(Int(progress * 100))%", systemImage: "xmark.circle")
+            }
+        case .queued, .resolving:
+            Button(action: { downloads.cancel(track.id) }) {
+                Label(L("cancel_download"), systemImage: "xmark.circle")
+            }
+        default:
+            Button(action: { downloads.download([track]) }) {
+                Label(downloadTitle, systemImage: "arrow.down.to.line")
+            }
+        }
+    }
+
+    private var downloadTitle: String {
+        if isCurrent, let match = player.serving, let stream = player.servingStream {
+            let codec = stream.codecs.hasPrefix("mp4a") ? "AAC" : stream.codecs.uppercased()
+            return "\(L("action_download")) (\(match.provider.displayName) · \(codec) · \(stream.bitrate / 1000) kbps)"
+        }
+        return L("action_download")
+    }
+
+    private func listenTogether() {
+        let info = TrackInfo(id: track.id, title: track.title, artist: track.artistNames,
+                             album: track.albumName, duration: Int64(track.durationMs), thumbnail: track.artworkUrl)
+        if ListenTogetherClient.shared.role == .host {
+            player.play([track], startIndex: 0)
+        } else {
+            ListenTogetherClient.shared.suggestTrack(info)
+        }
+    }
+
+    private func vkGo(album: Bool) {
+        guard vkLooking == nil, let catalog = env.spotify.vkCatalog, let id = track.catalogId else { return }
+        vkLooking = album ? "album" : "artist"
+        Task {
+            let result = await catalog.release(trackId: id, title: track.title,
+                                               artist: track.artists.first?.name ?? "", durationMs: track.durationMs)
+            await MainActor.run {
+                vkLooking = nil
+                if album, let albumId = result?.albumId {
+                    navigate(AppLinks.Target(kind: .album, id: albumId, title: result?.albumName, by: nil))
+                } else if !album, let artistId = result?.artistId {
+                    navigate(AppLinks.Target(kind: .artist, id: artistId, title: result?.artistName, by: nil))
+                } else {
+                    vkMissing.insert(album ? "album" : "artist")
+                }
+            }
+        }
+    }
+}
+
+struct TrackMenuDialogsModifier: ViewModifier {
+    let track: Track
+    var isCurrent = false
+    var addToPlaylist: (() -> Void)? = nil
+    @ObservedObject var dialogs: TrackMenuDialogState
+    @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var downloads: DownloadManager
+
+    func body(content: Content) -> some View {
+        content.background(EmptyView().sheet(item: $dialogs.active) { dialog in
+            Group {
+                switch dialog {
+                case .share:
+                    SendTracksSheet(tracks: [track], addToPlaylist: addToPlaylist)
+                        .modifier(MediumSheet())
+                case .info:
+                    TrackInfoScreen(track: track, isCurrent: isCurrent)
+                case .spectrum:
+                    SpectrumSheet(track: track)
+                case .audio:
+                    AudioControlSheet().modifier(MediumSheet())
+                case .clip:
+                    VideoClipSheet(track: track)
+                case .equalizer:
+                    EqualizerSheet()
+                case .version:
+                    SourcePickerScreen()
+                case .export:
+                    ExportToFiles(urls: dialogs.exportURLs)
+                }
+            }
+            .environmentObject(env)
+            .environmentObject(player)
+            .environmentObject(downloads)
+            .themedSheet()
+        })
+    }
+}
+
+struct TrackContextMenu: ViewModifier {
+    let track: Track
+    var isCurrent = false
+    var navigate: ((AppLinks.Target) -> Void)? = nil
+    var addToPlaylist: (() -> Void)? = nil
+    var removeTitle: String? = nil
+    var onRemove: (() -> Void)? = nil
+    @StateObject private var dialogs = TrackMenuDialogState()
+    @EnvironmentObject private var env: AppEnvironment
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu(menuItems: {
+                TrackMenuItems(track: track, isCurrent: isCurrent, navigate: open,
+                               addToPlaylist: addToPlaylist ?? { env.addToPlaylist = TrackBatch(tracks: [track]) },
+                               removeTitle: removeTitle, onRemove: onRemove, dialogs: dialogs)
+            }, preview: {
+                VStack(spacing: 10) {
+                    ArtworkView(url: track.artworkUrl, size: 220, cornerRadius: 12)
+                    Text(track.title).font(.headline).multilineTextAlignment(.center)
+                    Text(track.artistNames).font(.subheadline).foregroundColor(.secondary)
+                }
+                .padding()
+            })
+            .modifier(TrackMenuDialogsModifier(track: track, isCurrent: isCurrent,
+                                                   addToPlaylist: addToPlaylist, dialogs: dialogs))
+    }
+
+    private func open(_ target: AppLinks.Target) {
+        if let navigate = navigate { navigate(target) } else { env.linkTarget = target }
+    }
+}
+
+extension View {
+    func trackContextMenu(_ track: Track,
+                          isCurrent: Bool = false,
+                          navigate: ((AppLinks.Target) -> Void)? = nil,
+                          addToPlaylist: (() -> Void)? = nil,
+                          removeTitle: String? = nil,
+                          onRemove: (() -> Void)? = nil) -> some View {
+        modifier(TrackContextMenu(track: track, isCurrent: isCurrent, navigate: navigate,
+                                  addToPlaylist: addToPlaylist, removeTitle: removeTitle, onRemove: onRemove))
+    }
+}
 
 /// «Информация о треке»: сначала качество звука (как на Android 1.3.0), потом сведения.
 struct TrackInfoScreen: View {
@@ -320,22 +631,39 @@ struct TrackInfoScreen: View {
     }
 }
 
-/// Кнопка «⋮» в строке трека: открывает меню трека (как на Android).
 struct TrackMoreButton: View {
     let track: Track
+    var isCurrent = false
+    var navigate: ((AppLinks.Target) -> Void)? = nil
+    var addToPlaylist: (() -> Void)? = nil
+    var changeVersion: (() -> Void)? = nil
     var removeTitle: String? = nil
     var onRemove: (() -> Void)? = nil
+    var prominent = false
+    @StateObject private var dialogs = TrackMenuDialogState()
     @EnvironmentObject private var env: AppEnvironment
 
     var body: some View {
-        Button(action: { env.trackMenu = TrackMenuRequest(track: track, removeTitle: removeTitle, onRemove: onRemove) }) {
+        Menu {
+            TrackMenuItems(track: track, isCurrent: isCurrent, navigate: open,
+                           addToPlaylist: addToPlaylist ?? { env.addToPlaylist = TrackBatch(tracks: [track]) },
+                           changeVersion: changeVersion, removeTitle: removeTitle, onRemove: onRemove,
+                           dialogs: dialogs)
+        } label: {
             Image(systemName: "ellipsis").rotationEffect(.degrees(90))
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.secondary)
-                .frame(width: 32, height: 40)
+                .font(.system(size: prominent ? 18 : 16, weight: .semibold))
+                .foregroundColor(prominent ? .primary : .secondary)
+                .frame(width: prominent ? 44 : 32, height: prominent ? 44 : 40)
                 .contentShape(Rectangle())
+                .adaptiveGlassCircle(classicFill: prominent ? Color.secondary.opacity(0.2) : Color.clear)
         }
         .buttonStyle(BorderlessButtonStyle())
+        .modifier(TrackMenuDialogsModifier(track: track, isCurrent: isCurrent,
+                                           addToPlaylist: addToPlaylist, dialogs: dialogs))
+    }
+
+    private func open(_ target: AppLinks.Target) {
+        if let navigate = navigate { navigate(target) } else { env.linkTarget = target }
     }
 }
 

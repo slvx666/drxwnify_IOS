@@ -1,47 +1,5 @@
 import SwiftUI
 
-/// Пункты меню трека (долгое нажатие): общие для треков каталога и своей библиотеки.
-struct TrackMenuItems: View {
-    let track: Track
-    @EnvironmentObject private var player: PlayerController
-    @EnvironmentObject private var likes: LikeManager
-    @EnvironmentObject private var env: AppEnvironment
-    @EnvironmentObject private var downloads: DownloadManager
-
-    var body: some View {
-        Button(action: { player.playNext([track]) }) { Label(L("play_next"), systemImage: "text.insert") }
-        Button(action: { player.addToQueue([track]) }) { Label(L("add_to_queue"), systemImage: "text.append") }
-        Button(action: { env.addToPlaylist = TrackBatch(tracks: [track]) }) { Label(L("add_to_playlist"), systemImage: "text.badge.plus") }
-        switch downloads.states[track.id] {
-        case .done:
-            Button(action: { downloads.remove([track.id]) }) { Label(L("remove_download"), systemImage: "trash") }
-        case .queued, .resolving, .downloading:
-            Button(action: { downloads.cancel(track.id) }) { Label(L("cancel_download"), systemImage: "xmark.circle") }
-        default:
-            Button(action: { downloads.download([track]) }) { Label(L("action_download"), systemImage: "arrow.down.circle") }
-        }
-        Button(action: { likes.toggle(track) }) {
-            let on = likes.isLiked(track)
-            Label(L(on ? "action_remove_like" : "action_like"), systemImage: on ? "heart.slash" : "heart")
-        }
-        if track.catalogId != nil, let albumId = track.albumId, !albumId.isEmpty {
-            Button(action: { env.linkTarget = AppLinks.Target(kind: .album, id: albumId, title: track.albumName, by: nil) }) {
-                Label(L("view_album"), systemImage: "square.stack")
-            }
-        }
-        if track.catalogId != nil, let a = track.artists.first, let id = a.id, !id.isEmpty {
-            Button(action: { env.linkTarget = AppLinks.Target(kind: .artist, id: id, title: a.name, by: nil) }) {
-                Label(L("view_artist"), systemImage: "person")
-            }
-        }
-        if let link = AppLinks.trackLink(mediaId: track.id, title: track.title, by: track.artistNames) {
-            Button(action: { UIPasteboard.general.string = link.components(separatedBy: "\n").last }) {
-                Label(L("copy_link"), systemImage: "link")
-            }
-        }
-    }
-}
-
 /// Набор треков для листа «Добавить в плейлист».
 struct TrackBatch: Identifiable {
     let id = UUID()
@@ -99,7 +57,7 @@ struct TrackRow: View {
         }
         .buttonStyle(PlainButtonStyle())
         .modifier(BlockedLook(track: track))
-        .contextMenu { TrackMenuItems(track: track) }
+        .trackContextMenu(track, removeTitle: removeTitle, onRemove: onRemove)
         .themedRow()
     }
 }

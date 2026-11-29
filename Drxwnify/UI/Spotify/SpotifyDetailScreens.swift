@@ -311,10 +311,25 @@ struct SpotifyArtistScreen: View {
                     .adaptiveGlassCircle(classicFill: Color.black.opacity(0.35))
             }
             Spacer()
-            ShareLinkButton(text: AppLinks.shareText(.artist, id: artistId, title: loader.value?.artist.name ?? name, by: nil))
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 38, height: 38)
-                .adaptiveGlassCircle(classicFill: Color.black.opacity(0.35))
+            ArtistMenuButton(
+                shareText: AppLinks.shareText(.artist, id: artistId, title: loader.value?.artist.name ?? name, by: nil),
+                hasTracks: !(loader.value?.top.isEmpty ?? true), following: following, busy: radioBusy || shuffleBusy,
+                play: {
+                    guard let page = loader.value else { return }
+                    player.play(page.top.map { Track($0) }, title: page.artist.name,
+                                origin: .artist(page.artist.id, shuffleAll: false))
+                },
+                shuffle: {
+                    guard let page = loader.value else { return }
+                    shuffleAll(page, page.top.map { Track($0) })
+                },
+                radio: {
+                    guard let page = loader.value else { return }
+                    startRadio(page.top.map { Track($0) }, page.artist.name)
+                },
+                toggleFollow: toggleFollow
+            )
+            .adaptiveGlassCircle(classicFill: Color.black.opacity(0.35))
         }
         .foregroundColor(.white)
         .padding(.horizontal, 12)
