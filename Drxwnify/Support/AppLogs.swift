@@ -2,6 +2,17 @@ import Foundation
 import MetricKit
 import UIKit
 
+private func drxExceptionHandler(_ exception: NSException) {
+    let report = ([exception.name.rawValue, exception.reason ?? ""] + exception.callStackSymbols).joined(separator: "\n")
+    AppLogs.shared.saveCrash(report)
+}
+
+private func drxSignalHandler(_ code: Int32) {
+    AppLogs.shared.saveCrash("Signal \(code)\n" + Thread.callStackSymbols.joined(separator: "\n"))
+    signal(code, SIG_DFL)
+    raise(code)
+}
+
 final class AppLogs: NSObject, MXMetricManagerSubscriber {
     static let shared = AppLogs()
 
@@ -11,17 +22,9 @@ final class AppLogs: NSObject, MXMetricManagerSubscriber {
     private let marker = "##### crash "
 
     static func install() {
-        NSSetUncaughtExceptionHandler { exception in
-            let report = ([exception.name.rawValue, exception.reason ?? ""] + exception.callStackSymbols)
-                .joined(separator: "\n")
-            shared.saveCrash(report)
-        }
+        NSSetUncaughtExceptionHandler(drxExceptionHandler)
         for code in [SIGABRT, SIGILL, SIGSEGV, SIGBUS, SIGFPE] {
-            signal(code) { code in
-                shared.saveCrash("Signal \(code)\n" + Thread.callStackSymbols.joined(separator: "\n"))
-                signal(code, SIG_DFL)
-                raise(code)
-            }
+            signal(code, drxSignalHandler)
         }
         MXMetricManager.shared.add(shared)
     }
