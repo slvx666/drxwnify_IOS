@@ -229,7 +229,7 @@ final class YouTubeProvider: AudioProvider {
         guard let chosen = ranked.first(where: { !q.excludedTrackIds.contains($0.id) }),
               let song = songs.first(where: { $0.videoId == chosen.id }) else { return nil }
         // Совпадение без потока бесполезно: без PoToken YouTube в части сетей отвечает «войдите, чтобы подтвердить, что вы не бот».
-        guard let ready = try await stream(videoId: song.videoId) else { return nil }
+        guard let ready = try await stream(videoId: song.videoId, preferProgressive: (song.durationSec ?? 0) >= 20 * 60) else { return nil }
         await cache.put(song.videoId, ready)
         return ProviderMatch(provider: id, trackId: song.videoId, title: song.title, artist: song.artists.joined(separator: ", "),
                              durationMs: song.durationSec.map { $0 * 1000 }, confidence: min(chosen.score, 1.0),
@@ -257,7 +257,8 @@ final class YouTubeProvider: AudioProvider {
 
     func stream(_ q: AudioQuery, match: ProviderMatch) async throws -> AudioStream? {
         if let s = await cache.get(match.trackId) { return s }
-        guard let s = try await stream(videoId: match.trackId) else { return nil }
+        let durationMs = match.durationMs ?? q.durationMs ?? 0
+        guard let s = try await stream(videoId: match.trackId, preferProgressive: durationMs >= 20 * 60 * 1000) else { return nil }
         await cache.put(match.trackId, s)
         return s
     }
@@ -334,22 +335,35 @@ final class YouTubeProvider: AudioProvider {
 
     /// Прямой адрес AAC для видео: клиенты по очереди, первый совместимый MP4 побеждает.
     /// nil — видео не играет ни одним клиентом (возраст, регион, «не бот» без VPN, только Opus).
-    func stream(videoId: String) async throws -> AudioStream? {
+    func stream(videoId: String, preferProgressive: Bool = false) async throws -> AudioStream? {
         let visitor = await visitorData()
         let sessionId = YouTubeAuth.savedDataSyncId ?? visitor ?? "visitor_data"
         let poToken = await YouTubePoToken.getPoToken(videoId: videoId, sessionId: sessionId)
 
         var reasons: [String] = []
+        var audioFallback: AudioStream?
         for client in Self.clients {
             do {
                 if let s = try await stream(videoId: videoId, client: client, visitorData: visitor, poToken: poToken) {
-                    Self.lastBlock = nil
-                    return s
+                    if s.mimeType == "video/mp4" {
+                        Self.lastBlock = nil
+                        return s
+                    }
+                    if !preferProgressive {
+                        Self.lastBlock = nil
+                        return s
+                    }
+                    audioFallback = s
+                } else {
+                    reasons.append("\(client.name) \(client.version): no AAC")
                 }
-                reasons.append("\(client.name) \(client.version): no AAC")
             } catch {
                 reasons.append("\(client.name) \(client.version): \(error.localizedDescription)")
             }
+        }
+        if let audioFallback {
+            Self.lastBlock = nil
+            return audioFallback
         }
         Self.lastBlock = reasons.joined(separator: "; ")
         return nil
