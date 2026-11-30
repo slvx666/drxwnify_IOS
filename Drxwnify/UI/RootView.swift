@@ -43,9 +43,13 @@ struct RootView: View {
         let _ = RenderCount.hit("root")
         content
             .onAppear {
+                updateThemeRoute()
                 runDebugScreen()
                 offerMonthReview()
             }
+            .onChange(of: tab) { _ in updateThemeRoute() }
+            .onChange(of: showPlayer) { _ in updateThemeRoute() }
+            .onReceive(ChromeState.shared.$chatOpen) { _ in updateThemeRoute() }
             .storyCover($monthStory)
             .background(EmptyView().sheet(isPresented: Binding(get: { env.debugSheet != nil }, set: { if !$0 { env.debugSheet = nil } })) {
                 AdaptiveNavigation { debugSheetContent }
@@ -132,6 +136,16 @@ struct RootView: View {
     }
 
     private var classicContent: some View { tabs }
+
+    private func updateThemeRoute() {
+        if showPlayer {
+            ThemeScene.shared.route = "player"
+        } else if ChromeState.shared.chatOpen {
+            ThemeScene.shared.route = "chat"
+        } else {
+            ThemeScene.shared.route = tab == .library ? "library" : "home"
+        }
+    }
 
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
     /// `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `discography:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
