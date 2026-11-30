@@ -74,4 +74,11 @@ func testPlaybackMetadata() {
     expect(manager.segmentToSkip(at: 19.75, in: segments) == nil, "SponsorBlock: конец не зацикливает перемотку")
     expect(manager.segmentToSkip(at: 20, in: segments) == nil, "SponsorBlock: после сегмента не пропускает")
     expect(manager.segmentToSkip(at: 35, in: segments) == outro, "SponsorBlock: следующий сегмент независим")
+
+    expect(PlaybackRecoveryRules.isNetworkError(URLError(.networkConnectionLost)), "обрыв соединения — сетевая ошибка")
+    expect(PlaybackRecoveryRules.isNetworkError(URLError(.notConnectedToInternet)), "отсутствие сети — сетевая ошибка")
+    expect(!PlaybackRecoveryRules.isNetworkError(URLError(.badServerResponse)), "ответ сервера не маскируется под обрыв сети")
+    expect(!PlaybackRecoveryRules.isNetworkError(URLError(.cancelled)), "ручная отмена не запускает восстановление")
+    expect(PlaybackRecoveryRules.shouldResumeAfterNetworkRestore(wantsPlay: true), "после сети продолжается запрошенная игра")
+    expect(!PlaybackRecoveryRules.shouldResumeAfterNetworkRestore(wantsPlay: false), "пауза сохраняется после восстановления сети")
 }

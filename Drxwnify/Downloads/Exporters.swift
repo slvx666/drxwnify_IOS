@@ -35,8 +35,9 @@ enum PlaylistExporter {
 extension DownloadManager {
     /// Копии скачанных файлов с понятными именами «Исполнитель - Название.ext» и встроенными ID3v2.3 тегами/обложкой (для MP3).
     func exportCopies(_ tracks: [Track]) -> [URL] {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true)
-        try? FileManager.default.removeItem(at: dir)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("export", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var out: [URL] = []
         for t in tracks {

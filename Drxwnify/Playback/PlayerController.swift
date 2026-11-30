@@ -118,8 +118,9 @@ final class PlayerController: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self, self.hadNetworkFailure, let c = self.currentIndex, !self.isPlaying, !self.isLoading else { return }
                 self.hadNetworkFailure = false
-                AudioDiagnostics.shared.log("NET", "Network restored — retrying current track")
-                self.load(c, autoplay: true, startAt: self.position, isRetry: true)
+                let resume = PlaybackRecoveryRules.shouldResumeAfterNetworkRestore(wantsPlay: self.wantsPlay)
+                AudioDiagnostics.shared.log("NET", "Network restored — \(resume ? "retrying" : "reloading paused") current track")
+                self.load(c, autoplay: resume, startAt: self.position, isRetry: true)
             }
         }
         pathMonitor.start(queue: pathQueue)
@@ -531,12 +532,22 @@ final class PlayerController: NSObject, ObservableObject {
                 }
             } catch {
                 if Task.isCancelled { return }
-                let isNetErr = (error as? URLError) != nil
+                let isNetErr = PlaybackRecoveryRules.isNetworkError(error)
                 let message = PlaybackTrouble.explain(error)
                 AudioDiagnostics.shared.log("FAIL", "\(track.artistNames) — \(track.title): \(message)")
                 await MainActor.run {
                     guard self.currentIndex == index else { return }
-                    if isNetErr { self.hadNetworkFailure = true }
+                    if isNetErr {
+                        self.hadNetworkFailure = true
+                        self.isLoading = false
+                        self.isPlaying = false
+                        self.errorText = message
+                        self.pendingVersionSwitch = false
+                        self.versionStatus = nil
+                        self.endBackgroundTask()
+                        self.updateNowPlaying()
+                        return
+                    }
                     self.pendingVersionSwitch = false
                     self.versionStatus = nil
                     self.endBackgroundTask()
@@ -641,6 +652,14 @@ final class PlayerController: NSObject, ObservableObject {
     private func playbackFailed() {
         guard let c = currentIndex, let track = current else { return }
         let at = position
+        if let error = currentItem?.error, PlaybackRecoveryRules.isNetworkError(error) {
+            hadNetworkFailure = true
+            isLoading = false
+            isPlaying = false
+            errorText = PlaybackTrouble.explain(error)
+            updateNowPlaying()
+            return
+        }
         if let audio = currentAudio {
             let q = track.audioQuery
             let e = engine
