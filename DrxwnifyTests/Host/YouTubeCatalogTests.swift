@@ -123,6 +123,12 @@ func testYouTubeCatalog() {
            "страница подкаста читает канал и выпуски")
     expect(podcastPage.episodes[0].durationMs == 2_535_000 && podcastPage.episodes[0].album?.id == "MPSPPL123",
            "выпуск сохраняет длительность и подкаст для скачанных")
+    expect(YouTubeProvider.prefersProgressiveMP4(mimeType: "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", durationMs: 2_486_439),
+           "длинный выпуск использует прогрессивный MP4 вместо зависающего DASH")
+    expect(!YouTubeProvider.prefersProgressiveMP4(mimeType: "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", durationMs: 369_000) &&
+           !YouTubeProvider.prefersProgressiveMP4(mimeType: "audio/mp4; codecs=\"mp4a.40.2\"", durationMs: 2_486_439) &&
+           !YouTubeProvider.prefersProgressiveMP4(mimeType: "video/webm; codecs=\"vp9, opus\"", durationMs: 2_486_439),
+           "прогрессивный MP4 не меняет обычную музыку и несовместимые форматы")
 
     let libraryRoot: JSONObject = ["contents": ["singleColumnBrowseResultsRenderer": ["tabs": [[
         "tabRenderer": ["content": ["sectionListRenderer": ["contents": [

@@ -2,7 +2,7 @@ import Foundation
 
 /// YouTube как источник звука. Поиск — каталог YouTube Music (клиент WEB_REMIX, фильтр «песни»),
 /// поток — цепочка клиентов VISIONOS → ANDROID_VR (как на Android): прямые адреса без подписи и n-параметра.
-/// Берётся только `audio/mp4` (AAC): Opus/WebM `AVPlayer` не играет (PLATFORMS).
+/// Берётся AAC из MP4: Opus/WebM `AVPlayer` не играет (PLATFORMS). Для длинных выпусков — прогрессивный MP4.
 final class YouTubeProvider: AudioProvider {
     let id = AudioProviderId.YOUTUBE
     let searchTimeout: TimeInterval = 8
@@ -332,7 +332,7 @@ final class YouTubeProvider: AudioProvider {
         return v
     }
 
-    /// Прямой адрес AAC для видео: клиенты по очереди, первый с `audio/mp4` побеждает.
+    /// Прямой адрес AAC для видео: клиенты по очереди, первый совместимый MP4 побеждает.
     /// nil — видео не играет ни одним клиентом (возраст, регион, «не бот» без VPN, только Opus).
     func stream(videoId: String) async throws -> AudioStream? {
         let visitor = await visitorData()
@@ -377,9 +377,12 @@ final class YouTubeProvider: AudioProvider {
         guard status == "OK", let data = root.obj("streamingData") else {
             throw Failure(message: status)
         }
-        var best: (JSONObject, Int, URL)?
+        var best: (JSONObject, Int, URL, Bool)?
         for f in data.objects("adaptiveFormats") + data.objects("formats") {
-            guard let mime = f.str("mimeType"), mime.hasPrefix("audio/mp4") else { continue }
+            guard let mime = f.str("mimeType") else { continue }
+            let durationMs = f.int("approxDurationMs") ?? 0
+            let progressive = Self.prefersProgressiveMP4(mimeType: mime, durationMs: durationMs)
+            guard mime.hasPrefix("audio/mp4") || progressive else { continue }
             // Дорожки дубляжа пропускаем: нужна оригинальная.
             if let track = f.obj("audioTrack"), track.bool("audioIsDefault") == false { continue }
             let bitrate = f.int("bitrate") ?? 0
@@ -403,13 +406,17 @@ final class YouTubeProvider: AudioProvider {
                 }
             }
 
-            if best == nil || bitrate > best!.1 {
-                best = (f, bitrate, finalUrl)
+            if best == nil || (progressive && !best!.3) || (progressive == best!.3 && bitrate > best!.1) {
+                best = (f, bitrate, finalUrl, progressive)
             }
         }
-        guard let (_, bitrate, resolvedUrl) = best else { return nil }
+        guard let (_, bitrate, resolvedUrl, progressive) = best else { return nil }
         let ttl = Double(data.int("expiresInSeconds") ?? 21600)
-        return AudioStream(url: resolvedUrl, mimeType: "audio/mp4", codecs: "mp4a.40.2", bitrate: bitrate,
+        return AudioStream(url: resolvedUrl, mimeType: progressive ? "video/mp4" : "audio/mp4", codecs: "mp4a.40.2", bitrate: bitrate,
                            expiresAt: Date().addingTimeInterval(max(600, ttl - 600)), headers: ["User-Agent": c.userAgent])
+    }
+
+    static func prefersProgressiveMP4(mimeType: String, durationMs: Int) -> Bool {
+        durationMs >= 20 * 60 * 1000 && mimeType.hasPrefix("video/mp4") && mimeType.contains("mp4a.")
     }
 }
