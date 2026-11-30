@@ -194,6 +194,7 @@ struct RootView: View {
         case "soundcloudimport": SoundCloudImportScreen()
         case "alarm": AlarmSettingsScreen()
         case "youtube": YouTubeLoginScreen()
+        case "spotifypreload": SpotifyPreloadScreen()
         case "listentogethersettings": ListenTogetherSettingsScreen(settings: env.prefs.settings)
         case "sponsorblock": SponsorBlockSettingsScreen(settings: env.prefs.settings)
         case "sources": MusicSourcesScreen()

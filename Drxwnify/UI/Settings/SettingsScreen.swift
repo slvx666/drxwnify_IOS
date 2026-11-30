@@ -481,6 +481,11 @@ struct SpotifyAccountScreen: View {
             }
             if linked {
                 AccountCommonSection(source: .SPOTIFY)
+                Section {
+                    NavigationLink(destination: SpotifyPreloadScreen()) {
+                        Label(L("spotify_preload_songs"), systemImage: "arrow.down.circle")
+                    }
+                }
                 Section(header: Text(L("account_section_account"))) {
                     Button(L("login_switch_account")) { showLogin = true }
                     Button(L("action_logout")) { confirmLogout = true }.foregroundColor(.red)
