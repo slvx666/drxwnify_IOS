@@ -4,6 +4,7 @@ struct CollabPlaylistScreen: View {
     let owner: String
     let playlistId: String
     @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var manager = CollabPlaylistManager.shared
     @State private var adding = false
     @State private var editing = false
@@ -132,7 +133,7 @@ struct CollabPlaylistScreen: View {
         .onDisappear { manager.unwatch(owner: owner, id: playlistId) }
         .sheet(isPresented: $adding) { CollabAddTrackSheet(owner: owner, playlistId: playlistId) }
         .sheet(isPresented: $editing) {
-            if let playlist { CollabSettingsSheet(playlist: playlist) }
+            if let playlist { CollabSettingsSheet(playlist: playlist, onDelete: { dismiss() }) }
         }
         .sheet(isPresented: $sharing) {
             if let playlist { ShareSheet(items: [CollabRules.shareLink(owner: owner, id: playlistId, title: playlist.name)]) }
@@ -208,6 +209,7 @@ private struct CollabAddTrackSheet: View {
 
 private struct CollabSettingsSheet: View {
     let playlist: CollabPlaylist
+    let onDelete: () -> Void
     @ObservedObject private var manager = CollabPlaylistManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -248,7 +250,7 @@ private struct CollabSettingsSheet: View {
             .confirmationDialog(L("collab_delete_playlist"), isPresented: $confirmingDelete) {
                 Button(L("delete"), role: .destructive) {
                     manager.delete(playlist.id)
-                    dismiss()
+                    onDelete()
                 }
             }
         }
