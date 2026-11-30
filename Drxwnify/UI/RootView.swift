@@ -182,6 +182,8 @@ struct RootView: View {
         case "queue": QueueScreen()
         case "stats": StatsScreen()
         case "newreleases": NewReleasesScreen()
+        case "explore": YtmBrowseScreen(browseId: "FEmusic_explore")
+        case "moods": YtmBrowseScreen(browseId: "FEmusic_moods_and_genres", title: L("mood_and_genres"))
         case "history": HistoryScreen()
         case "concerts": ConcertsScreen()
         case "recognition": RecognitionScreen()

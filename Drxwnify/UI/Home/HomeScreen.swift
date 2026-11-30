@@ -85,6 +85,9 @@ private struct HomeContent: View {
             if let s = model.starter { starterSections(s) }
             FriendsListeningSection(friends: env.friends) { friendsSection($0) }
         } else {
+            if MainAccount.shared.main == .YOUTUBE {
+                section("YouTube Music", link: AnyView(YtmBrowseScreen(browseId: "FEmusic_explore"))) { EmptyView() }
+            }
             if let grid = model.forYou, !grid.isEmpty { forYouSection(grid) }
             if !model.newReleases.isEmpty {
                 section(L("home_new_releases"), link: AnyView(NewReleasesScreen())) { AlbumCardsRow(albums: model.newReleases, showAge: true) }

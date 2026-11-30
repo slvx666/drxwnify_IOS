@@ -27,6 +27,33 @@ final class YtmCatalog {
         var tracks: [SpotifyTrack]
     }
 
+    struct BrowseItem: Identifiable {
+        enum Kind {
+            case track(SpotifyTrack)
+            case album(SpotifyAlbum)
+            case artist(SpotifyArtist)
+            case playlist(SpotifyPlaylist)
+        }
+
+        let kind: Kind
+        var id: String {
+            switch kind {
+            case .track(let value): return value.id
+            case .album(let value): return value.id
+            case .artist(let value): return value.id
+            case .playlist(let value): return value.id
+            }
+        }
+    }
+
+    struct BrowseSection: Identifiable {
+        var title: String
+        var items: [BrowseItem]
+        var browseId: String?
+        var params: String?
+        var id: String { "\(title)|\(browseId ?? "")|\(params ?? "")" }
+    }
+
     private enum Entity {
         case song(YouTubeProvider.Song)
         case album(SpotifyAlbum)
@@ -137,6 +164,19 @@ final class YtmCatalog {
         let page = try Self.parseArtist(root, id: id)
         cacheLock.withLockedValue { artistPages[id] = (Date(), page) }
         return page
+    }
+
+    func browsePage(_ id: String, params: String? = nil) async throws -> [BrowseSection] {
+        var body: JSONObject = [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": Self.remixVersion, "hl": "en", "gl": "US"]],
+            "browseId": id,
+        ]
+        if let params, !params.isEmpty { body["params"] = params.removingPercentEncoding ?? params }
+        return Self.parseBrowseSections(try await post("browse", body: body))
+    }
+
+    func explore() async throws -> [BrowseSection] {
+        try await browsePage("FEmusic_explore")
     }
 
     func likedSongs(limit: Int, offset: Int) async throws -> SpotifyPaging<SpotifyPlaylistTrack> {
@@ -392,6 +432,50 @@ final class YtmCatalog {
                                              totalTracks: count, uri: "ytm:playlist:\(entity(rawId).dropFirst(prefix.count))"))
         default:
             return nil
+        }
+    }
+
+    static func parseBrowseSections(_ root: JSONObject) -> [BrowseSection] {
+        var result: [BrowseSection] = []
+        for section in singleColumnSections(root) {
+            if let shelf = section.obj("musicShelfRenderer") {
+                let items = shelf.objects("contents").compactMap(parseResponsive).compactMap(browseItem)
+                let endpoint = shelf.obj("bottomEndpoint")?.obj("browseEndpoint")
+                appendSection(title: text(shelf.obj("title")) ?? "", items: items, endpoint: endpoint, to: &result)
+            }
+            if let carousel = section.obj("musicCarouselShelfRenderer") {
+                let header = carousel.obj("header")?.obj("musicCarouselShelfBasicHeaderRenderer")
+                let endpoint = header?.obj("moreContentButton")?.obj("buttonRenderer")?.obj("navigationEndpoint")?.obj("browseEndpoint")
+                let items = carousel.objects("contents").compactMap { parseResponsive($0) ?? parseTwoRow($0) }.compactMap(browseItem)
+                appendSection(title: text(header?.obj("title")) ?? "", items: items, endpoint: endpoint, to: &result)
+            }
+            if let grid = section.obj("gridRenderer") {
+                let items = grid.objects("items").compactMap { parseResponsive($0) ?? parseTwoRow($0) }.compactMap(browseItem)
+                appendSection(title: text(grid.obj("header")?.obj("gridHeaderRenderer")?.obj("title")) ?? "", items: items, endpoint: nil, to: &result)
+            }
+            if let itemSection = section.obj("itemSectionRenderer") {
+                let items = itemSection.objects("contents").compactMap { parseResponsive($0) ?? parseTwoRow($0) }.compactMap(browseItem)
+                appendSection(title: "", items: items, endpoint: nil, to: &result)
+            }
+        }
+        return result
+    }
+
+    private static func appendSection(title: String, items: [BrowseItem], endpoint: JSONObject?, to result: inout [BrowseSection]) {
+        guard !items.isEmpty else { return }
+        var seen = Set<String>()
+        let unique = items.filter { seen.insert($0.id).inserted }
+        result.append(BrowseSection(title: title, items: unique,
+                                    browseId: endpoint?.str("browseId"),
+                                    params: endpoint?.str("params")))
+    }
+
+    private static func browseItem(_ entity: Entity) -> BrowseItem? {
+        switch entity {
+        case .song(let song): return BrowseItem(kind: .track(track(song)))
+        case .album(let album): return BrowseItem(kind: .album(album))
+        case .artist(let artist): return BrowseItem(kind: .artist(artist))
+        case .playlist(let playlist): return BrowseItem(kind: .playlist(playlist))
         }
     }
 

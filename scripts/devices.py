@@ -46,6 +46,8 @@ SCREENS = {
     'history': ('history', 'history'),
     'concerts': ('concerts', 'concerts'),
     'newreleases': ('new_release', 'newreleases'),
+    'explore': ('explore', 'explore'),
+    'moods': ('mood_and_genres', 'moods'),
     'recognition': ('recognition?autoStart=true', 'recognition'),
     'recognitionhistory': ('recognition_history', 'recognitionhistory'),
     'cache': ('cache_playlist/cache', 'cache'),

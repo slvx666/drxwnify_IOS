@@ -95,4 +95,20 @@ func testYouTubeCatalog() {
     ]]]]]
     let libraryItems = YtmCatalog.libraryItems(libraryRoot)
     expect(libraryItems.count == 3, "медиатека читает shelf и grid без потери сущностей")
+
+    let browseRoot: JSONObject = ["contents": ["singleColumnBrowseResultsRenderer": ["tabs": [[
+        "tabRenderer": ["content": ["sectionListRenderer": ["contents": [
+            ["musicShelfRenderer": [
+                "title": ["runs": [["text": "Trending"]]],
+                "contents": [song, song],
+                "bottomEndpoint": ["browseEndpoint": ["browseId": "FEmusic_charts", "params": "charts-params"]],
+            ]],
+            ["gridRenderer": ["items": [album, artist, playlist]]],
+        ]]],
+    ]]]]]
+    let browse = YtmCatalog.parseBrowseSections(browseRoot)
+    expect(browse.count == 2 && browse[0].items.count == 1, "browse объединяет повторные треки и не теряет grid")
+    expect(browse[0].title == "Trending" && browse[0].browseId == "FEmusic_charts" && browse[0].params == "charts-params",
+           "browse сохраняет заголовок и переход к полному разделу")
+    expect(browse[1].items.count == 3, "browse сохраняет альбомы, исполнителей и плейлисты")
 }
