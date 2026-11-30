@@ -81,7 +81,7 @@ struct CollabPlaylistScreen: View {
                         }
                     }
                     .onMove { source, destination in
-                        guard isOwner, let from = source.first, queue.indices.contains(from), let playlist else { return }
+                        guard isOwner, let from = source.first, queue.indices.contains(from) else { return }
                         let to = destination > from ? destination - 1 : destination
                         guard queue.indices.contains(to) else { return }
                         guard let originalFrom = playlist.tracks.firstIndex(where: { $0.addedAt == queue[from].addedAt }),
