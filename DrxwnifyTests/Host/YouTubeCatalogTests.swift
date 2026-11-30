@@ -88,30 +88,32 @@ func testYouTubeCatalog() {
     expect(playlistsOnly.playlists.count == 1 && playlistsOnly.tracks.isEmpty, "фильтр плейлистов оставляет только плейлисты")
 
     let podcast = ytItem(title: "Test Show", secondary: [ytRun("Podcast"), ytRun("•"), ytRun("Host")],
-                         browse: ytBrowse("MPSPPL123", "MUSIC_PAGE_TYPE_PODCAST"))
+                         browse: ytBrowse("MPSPPL123", "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"))
     let podcastsOnly = YtmCatalog.parseSearch(ytSearchRoot([song, podcast]), filter: .podcasts)
     expect(podcastsOnly.podcasts.count == 1 && podcastsOnly.podcasts[0].id == "MPSPPL123" && podcastsOnly.tracks.isEmpty,
            "поиск подкастов сохраняет Android-id и не смешивает типы")
 
+    let podcastHeader: JSONObject = [
+        "title": ["runs": [["text": "Test Show"]]],
+        "straplineTextOne": ["runs": [["text": "Host", "navigationEndpoint": ["browseEndpoint": ["browseId": "UChost"]]]]],
+        "secondSubtitle": ["runs": [["text": "1 episode"]]],
+        "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": "https://img/show"]]]]],
+    ]
+    let podcastEpisode: JSONObject = [
+        "title": ["runs": [["text": "Episode 1"]]],
+        "subtitle": ["runs": [["text": "30 Nov 2026"], ["text": " • "], ["text": "42:15"]]],
+        "onTap": ["watchEndpoint": ["videoId": "episode1234"]],
+        "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": "https://img/episode"]]]]],
+    ]
     let podcastRoot: JSONObject = ["contents": ["twoColumnBrowseResultsRenderer": [
-        "tabs": [["tabRenderer": ["content": ["sectionListRenderer": ["contents": [[
-            "musicResponsiveHeaderRenderer": [
-                "title": ["runs": [["text": "Test Show"]]],
-                "straplineTextOne": ["runs": [["text": "Host", "navigationEndpoint": ["browseEndpoint": ["browseId": "UChost"]]]]],
-                "secondSubtitle": ["runs": [["text": "1 episode"]]],
-                "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": "https://img/show"]]]]],
-            ],
+        "tabs": [["tabRenderer": ["content": ["sectionListRenderer": ["contents": [
+            ["musicResponsiveHeaderRenderer": podcastHeader],
         ]]]]]],
-        "secondaryContents": ["sectionListRenderer": ["contents": [["musicShelfRenderer": ["contents": [[
-            "musicMultiRowListItemRenderer": [
-                "title": ["runs": [["text": "Episode 1"]]],
-                "subtitle": ["runs": [["text": "30 Nov 2026"], ["text": " • "], ["text": "42:15"]]],
-                "onTap": ["watchEndpoint": ["videoId": "episode1234"]],
-                "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": "https://img/episode"]]]]],
-            ],
-        ]]]]]],
+        "secondaryContents": ["sectionListRenderer": ["contents": [
+            ["musicShelfRenderer": ["contents": [["musicMultiRowListItemRenderer": podcastEpisode]]]],
+        ]]],
     ]]]
-    let podcastPage = try YtmCatalog.parsePodcast(podcastRoot, id: "MPSPPL123")
+    let podcastPage = try! YtmCatalog.parsePodcast(podcastRoot, id: "MPSPPL123")
     expect(podcastPage.podcast.channelId == "UChost" && podcastPage.episodes.count == 1,
            "страница подкаста читает канал и выпуски")
     expect(podcastPage.episodes[0].durationMs == 2_535_000 && podcastPage.episodes[0].album?.id == "MPSPPL123",

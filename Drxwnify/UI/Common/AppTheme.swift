@@ -101,9 +101,13 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
         let nav = UINavigationBarAppearance()
         if let bg = bg {
-            nav.configureWithOpaqueBackground()
-            nav.backgroundColor = bg
-            nav.shadowColor = .clear
+            if #available(iOS 26.0, *) {
+                nav.configureWithDefaultBackground()
+            } else {
+                nav.configureWithOpaqueBackground()
+                nav.backgroundColor = bg
+                nav.shadowColor = .clear
+            }
         } else {
             nav.configureWithDefaultBackground()
         }
@@ -125,8 +129,12 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
         let tab = UITabBarAppearance()
         if let bg = bg {
-            tab.configureWithOpaqueBackground()
-            tab.backgroundColor = bg
+            if #available(iOS 26.0, *) {
+                tab.configureWithDefaultBackground()
+            } else {
+                tab.configureWithOpaqueBackground()
+                tab.backgroundColor = bg
+            }
         } else {
             tab.configureWithDefaultBackground()
         }

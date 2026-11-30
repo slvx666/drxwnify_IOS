@@ -438,7 +438,7 @@ final class YtmCatalog {
             let owner = ownerRun.map { SpotifyPlaylistOwner(id: $0.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId") ?? "", displayName: $0.str("text")) }
             return .playlist(SpotifyPlaylist(id: entity(rawId), name: title, images: thumbnail, owner: owner,
                                              totalTracks: count, uri: "ytm:playlist:\(entity(rawId).dropFirst(prefix.count))"))
-        case "MUSIC_PAGE_TYPE_PODCAST":
+        case "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE":
             return .podcast(YtmPodcast(id: rawId, title: title,
                                        author: columns.count > 1 ? columns[1].compactMap { $0.str("text") }.first : nil,
                                        thumbnail: thumbnail.last?.url))
@@ -569,7 +569,7 @@ final class YtmCatalog {
         case "MUSIC_PAGE_TYPE_PLAYLIST":
             let owner = subtitle.first.map { SpotifyPlaylistOwner(id: "", displayName: $0) }
             return .playlist(SpotifyPlaylist(id: entity(rawId), name: title, images: thumb, owner: owner, uri: "ytm:playlist:\(rawId)"))
-        case "MUSIC_PAGE_TYPE_PODCAST":
+        case "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE":
             return .podcast(YtmPodcast(id: rawId, title: title, author: subtitle.first, thumbnail: thumb.last?.url))
         default:
             return nil
