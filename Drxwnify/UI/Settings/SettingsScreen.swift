@@ -197,18 +197,15 @@ struct AppearanceSettingsScreen: View {
                 }
             }
             Section(header: Text(L("app_theme_title"))) {
-                ForEach(AppTheme.allCases) { theme in
-                    Button(action: { env.setTheme(theme) }) {
-                        HStack(spacing: 12) {
-                            Circle().fill(theme.accent ?? Color.accentColor).frame(width: 22, height: 22)
-                                .overlay(Circle().stroke(Color.secondary.opacity(0.4), lineWidth: 1))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L(theme.titleKey)).foregroundColor(.primary)
-                                Text(L(theme.descriptionKey)).font(.caption).foregroundColor(.secondary).lineLimit(3)
-                            }
-                            Spacer()
-                            if AppTheme.current == theme { Image(systemName: "checkmark").foregroundColor(.accentColor) }
-                        }
+                ForEach(AppTheme.allCases.filter { !$0.isExperimental }) { theme in
+                    themeRow(theme)
+                }
+            }
+            let experimentalThemes = AppTheme.allCases.filter(\.isExperimental)
+            if !experimentalThemes.isEmpty {
+                Section(header: Text(L("experimental_themes_title"))) {
+                    ForEach(experimentalThemes) { theme in
+                        themeRow(theme)
                     }
                 }
             }
@@ -255,6 +252,21 @@ struct AppearanceSettingsScreen: View {
         .themedList()
         .listStyle(InsetGroupedListStyle())
         .navigationTitle(L("appearance"))
+    }
+
+    private func themeRow(_ theme: AppTheme) -> some View {
+        Button(action: { env.setTheme(theme) }) {
+            HStack(spacing: 12) {
+                Circle().fill(theme.accent ?? Color.accentColor).frame(width: 22, height: 22)
+                    .overlay(Circle().stroke(Color.secondary.opacity(0.4), lineWidth: 1))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L(theme.titleKey)).foregroundColor(.primary)
+                    Text(L(theme.descriptionKey)).font(.caption).foregroundColor(.secondary).lineLimit(3)
+                }
+                Spacer()
+                if AppTheme.current == theme { Image(systemName: "checkmark").foregroundColor(.accentColor) }
+            }
+        }
     }
 }
 

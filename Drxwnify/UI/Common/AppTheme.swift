@@ -10,6 +10,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     var titleKey: String { "app_theme_" + rawValue.lowercased() }
     var descriptionKey: String { titleKey + "_desc" }
+    var isExperimental: Bool { false }
 
     struct Palette {
         var accent: UInt32
