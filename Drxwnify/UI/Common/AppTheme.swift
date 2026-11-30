@@ -43,6 +43,14 @@ enum AppTheme: String, CaseIterable, Identifiable {
     }
 
     var monospaced: Bool { self == .gruvbox || self == .linux }
+    var headingFontName: String? {
+        switch self {
+        case .gothic: return "True Gothic Cyr"
+        case .street: return "Rubik Wet Paint"
+        case .breakcore: return "Rubik Glitch"
+        default: return nil
+        }
+    }
 
     static var current: AppTheme {
         AppTheme(rawValue: UserDefaults.standard.string(forKey: "appThemePreset") ?? "") ?? .standard
@@ -85,7 +93,10 @@ enum AppTheme: String, CaseIterable, Identifiable {
             nav.titleTextAttributes = [.foregroundColor: text]
             nav.largeTitleTextAttributes = [.foregroundColor: text]
         }
-        if monospaced {
+        if let headingFontName, let titleFont = UIFont(name: headingFontName, size: 20), let largeFont = UIFont(name: headingFontName, size: 34) {
+            nav.titleTextAttributes[.font] = titleFont
+            nav.largeTitleTextAttributes[.font] = largeFont
+        } else if monospaced {
             nav.titleTextAttributes[.font] = UIFont.monospacedSystemFont(ofSize: 17, weight: .semibold)
             nav.largeTitleTextAttributes[.font] = UIFont.monospacedSystemFont(ofSize: 32, weight: .bold)
         }
@@ -123,7 +134,13 @@ struct ThemedRoot: ViewModifier {
         content
             .accentColor(theme.accent)
             .font(theme.monospaced ? .system(.body, design: .monospaced) : .body)
-            .background((theme.palette.map { Color(UIColor(hex: $0.background)) } ?? Color(.systemBackground)).ignoresSafeArea())
+            .background(
+                ZStack {
+                    theme.palette.map { Color(UIColor(hex: $0.background)) } ?? Color(.systemBackground)
+                    ExperimentalThemeBackground(theme: theme)
+                }
+                .ignoresSafeArea()
+            )
     }
 }
 
