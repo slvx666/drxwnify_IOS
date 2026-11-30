@@ -22,6 +22,7 @@ SOURCES=(
   Drxwnify/Downloads/ID3TagWriter.swift
   Drxwnify/Home/ConcertAlertRules.swift
   Drxwnify/Home/HomeFeedRules.swift
+  Drxwnify/Library/CsvImport.swift
   Drxwnify/Playback/SponsorBlockManager.swift
   Drxwnify/Playback/PlaybackRecoveryRules.swift
   Drxwnify/Lyrics/LyricsProviders.swift

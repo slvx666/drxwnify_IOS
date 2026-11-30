@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 /// «Импортировать плейлист»: список строк или ссылок → свой плейлист (Android `ImportPlaylistScreen`).
 struct ImportPlaylistScreen: View {
@@ -9,6 +11,8 @@ struct ImportPlaylistScreen: View {
     @State private var preparing = false
     /// Красное поле: нажали «Импортировать» без названия, а взять его неоткуда (нет ссылки) — Android 2.3.0.
     @State private var nameError = false
+    @State private var pickingCsv = false
+    @State private var csv: CsvImportTable?
 
     private var hasLink: Bool {
         text.components(separatedBy: .newlines).contains { PlaylistImporter.isPlaylistLink($0.trimmingCharacters(in: .whitespaces)) }
@@ -42,6 +46,7 @@ struct ImportPlaylistScreen: View {
                 .disabled(importer.running || preparing || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             Section {
+                Button(action: { pickingCsv = true }) { Label("CSV", systemImage: "tablecells") }
                 NavigationLink(destination: SoundCloudImportScreen()) {
                     Label(L("import_from_soundcloud"), systemImage: "cloud")
                 }
@@ -53,6 +58,26 @@ struct ImportPlaylistScreen: View {
         .themedList()
         .listMiniPlayerSpace()
         .navigationTitle(L("import_playlist"))
+        .sheet(isPresented: $pickingCsv) {
+            CsvDocumentPicker { url in
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1251) else { return }
+                let table = CsvImportTable(text: text)
+                guard !table.rows.isEmpty else { return }
+                if name.isEmpty { name = url.deletingPathExtension().lastPathComponent }
+                csv = table
+            }
+        }
+        .sheet(item: $csv) { _ in
+            if let table = csv {
+                CsvMappingScreen(table: table, name: name) { mapped in
+                    csv = nil
+                    text = mapped.importLines.joined(separator: "\n")
+                    start()
+                } onCancel: { csv = nil }
+            }
+        }
     }
 
     private func start() {
@@ -68,6 +93,101 @@ struct ImportPlaylistScreen: View {
             await MainActor.run {
                 preparing = false
                 importer.run(jobs, env: env)
+            }
+        }
+    }
+}
+
+private struct CsvDocumentPicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    @Environment(\.presentationMode) private var presentation
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.commaSeparatedText, UTType.text], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let parent: CsvDocumentPicker
+        init(_ parent: CsvDocumentPicker) { self.parent = parent }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            parent.presentation.wrappedValue.dismiss()
+            if let url = urls.first { parent.onPick(url) }
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { parent.presentation.wrappedValue.dismiss() }
+    }
+}
+
+private struct CsvMappingScreen: View {
+    let table: CsvImportTable
+    let name: String
+    let onConfirm: (CsvImportTable) -> Void
+    let onCancel: () -> Void
+    @State private var artist: Int
+    @State private var title: Int
+    @State private var url: Int
+    @State private var header: Bool
+
+    init(table: CsvImportTable, name: String, onConfirm: @escaping (CsvImportTable) -> Void, onCancel: @escaping () -> Void) {
+        self.table = table
+        self.name = name
+        self.onConfirm = onConfirm
+        self.onCancel = onCancel
+        _artist = State(initialValue: table.artistColumn)
+        _title = State(initialValue: table.titleColumn)
+        _url = State(initialValue: table.urlColumn ?? -1)
+        _header = State(initialValue: table.hasHeader)
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section(header: Text(L("map_csv_columns"))) {
+                    ScrollView(.horizontal) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(table.rows.prefix(5).enumerated()), id: \.offset) { _, row in
+                                HStack(spacing: 6) {
+                                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                        Text(cell).font(.caption.monospaced()).lineLimit(2).frame(width: 120, alignment: .leading)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Toggle(L("first_row_is_header"), isOn: $header)
+                    columnPicker(L("artist_name_column"), selection: $artist)
+                    columnPicker(L("song_title_column"), selection: $title)
+                    columnPicker(L("youtube_url_column"), selection: $url, optional: true)
+                }
+                Section {
+                    Button(L("continue_action")) {
+                        var mapped = table
+                        mapped.artistColumn = artist
+                        mapped.titleColumn = title
+                        mapped.urlColumn = url >= 0 ? url : nil
+                        mapped.hasHeader = header
+                        onConfirm(mapped)
+                    }
+                    .disabled(artist == title || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(L("cancel"), role: .cancel, action: onCancel)
+                }
+            }
+            .navigationTitle("CSV")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func columnPicker(_ label: String, selection: Binding<Int>, optional: Bool = false) -> some View {
+        Picker(label, selection: selection) {
+            if optional { Text(L("none")).tag(-1) }
+            ForEach(0..<(table.rows.first?.count ?? 0), id: \.self) { index in
+                Text(L("column_label", index + 1)).tag(index)
             }
         }
     }
