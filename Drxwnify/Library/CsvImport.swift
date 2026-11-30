@@ -56,7 +56,7 @@ struct CsvImportTable: Identifiable {
                 quoted.toggle()
             } else if char == "," && !quoted {
                 endField()
-            } else if (char == "\n" || char == "\r") && !quoted {
+            } else if (char == "\n" || char == "\r" || char == "\r\n") && !quoted {
                 endRow()
                 if char == "\r" {
                     let next = text.index(after: index)

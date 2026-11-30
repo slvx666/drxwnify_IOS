@@ -104,7 +104,7 @@ func testYouTubeCatalog() {
                 "bottomEndpoint": ["browseEndpoint": ["browseId": "FEmusic_charts", "params": "charts-params"]],
             ]],
             ["gridRenderer": ["items": [album, artist, playlist]]],
-        ]]],
+        ]]]],
     ]]]]]
     let browse = YtmCatalog.parseBrowseSections(browseRoot)
     expect(browse.count == 2 && browse[0].items.count == 1, "browse объединяет повторные треки и не теряет grid")

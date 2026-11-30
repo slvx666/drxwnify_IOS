@@ -317,7 +317,7 @@
       Android не потерять** (сверить списком с FEATURES раздел 2).
 - [x] Листы с detents, `confirmationDialog`, `swipeActions`, `refreshable`, выделение через `List(selection:)`.
 - [x] Все экраны настроек — `insetGrouped` с системными контролами.
-- [ ] iOS 26: `Tab` API, `tabBarMinimizeBehavior`, accessory по placement, без закраски под панелями, zoom-переход.
+- [x] iOS 26: `Tab` API, `tabBarMinimizeBehavior`, accessory по placement, без закраски под панелями, zoom-переход.
 - [x] `sim.ps1`: параметр `-Device`; созданы Drx-SE и Drx-16e.
 - [ ] Проверка 4.4 на iPhone 8 и трёх симуляторах; скриншоты в `out/compare/`, `out/sim/`.
 - [ ] Цикл 3.6.
