@@ -287,8 +287,8 @@ final class YouTubeProvider: AudioProvider {
     }
 
     /// Цепочка как `YTPlayerUtils.STREAM_FALLBACK_CLIENTS` на Android: без PoToken, подписи и n-параметра.
-    /// VISIONOS — единственный, что отдаёт файл целиком; дальше ANDROID_VR 1.65.10 (закреп yt-dlp) и старый 1.61.48.
-    /// TVHTML5 и WEB_CREATOR требуют входа и шифра, IOS/IPADOS отдают только ~1 МиБ — их нет.
+    /// VISIONOS и ANDROID отдают файл целиком; дальше ANDROID_VR 1.65.10 (закреп yt-dlp) и старый 1.61.48.
+    /// ANDROID нужен подкастам, которые WEB_REMIX/VISIONOS помечают UNPLAYABLE. TVHTML5/WEB_CREATOR требуют шифр, IOS/IPADOS — только ~1 МиБ.
     static let clients: [Client] = [
         Client(name: "WEB_REMIX", version: remixVersion, id: "67", userAgent: webUA),
         Client(name: "MWEB", version: "2.20240105.01.00", id: "65",
@@ -301,6 +301,9 @@ final class YouTubeProvider: AudioProvider {
                osName: "Android", osVersion: "12L", deviceMake: "Oculus", deviceModel: "Quest 3", androidSdkVersion: 32),
         Client(name: "ANDROID_VR", version: vrVersion, id: "28", userAgent: vrUA,
                osName: "Android", osVersion: "12", deviceMake: "Oculus", deviceModel: "Quest 3", androidSdkVersion: 32),
+        Client(name: "ANDROID", version: "20.10.38", id: "3",
+               userAgent: "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip",
+               osName: "Android", osVersion: "15", deviceMake: "Google", deviceModel: "Pixel 9", androidSdkVersion: 35),
     ]
 
     /// Почему YouTube не отдал звук в последний раз (для подсказки «смени сервер VPN», DL-008).
