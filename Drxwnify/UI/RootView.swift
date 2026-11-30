@@ -21,6 +21,7 @@ struct RootView: View {
     private var player: PlayerController { env.player }
     @ObservedObject private var suggestions = Suggestions.shared
     @State private var monthStory: Story?
+    @State private var accountSetup: CatalogSource?
 
     /// Итоги прошлого месяца — один раз, при первом открытии в новом месяце (через 4 с), если в нём были прослушивания.
     private func offerMonthReview() {
@@ -88,6 +89,17 @@ struct RootView: View {
             .modifier(GlobalSheets(level: 0))
             .background(EmptyView().sheet(item: Binding(get: { suggestions.replies.first }, set: { _ in })) { reply in
                 SuggestionReplySheet(reply: reply).preferredColorScheme(.dark)
+                    .modifier(ThemedRoot(theme: AppTheme.current))
+            })
+            .onReceive(NotificationCenter.default.publisher(for: .accountLinked)) { notification in
+                guard let source = notification.object as? CatalogSource else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { accountSetup = source }
+            }
+            .background(EmptyView().sheet(item: $accountSetup) { source in
+                AdaptiveNavigation { AccountSetupScreen(source: source) }
+                    .environmentObject(env).environmentObject(player).environmentObject(env.likes)
+                    .environmentObject(env.downloads).environmentObject(env.friends).environmentObject(env.chats)
+                    .modifier(GlobalSheets(level: 1))
                     .modifier(ThemedRoot(theme: AppTheme.current))
             })
             .fullScreenCover(isPresented: $showPlayer) {
@@ -195,6 +207,7 @@ struct RootView: View {
         case "alarm": AlarmSettingsScreen()
         case "youtube": YouTubeLoginScreen()
         case "spotifypreload": SpotifyPreloadScreen()
+        case "accountsetup": AccountSetupScreen(source: .SPOTIFY)
         case "listentogethersettings": ListenTogetherSettingsScreen(settings: env.prefs.settings)
         case "sponsorblock": SponsorBlockSettingsScreen(settings: env.prefs.settings)
         case "sources": MusicSourcesScreen()

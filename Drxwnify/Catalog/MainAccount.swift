@@ -108,6 +108,7 @@ final class MainAccount: ObservableObject {
     func didLink(_ s: CatalogSource, wasLinked: Bool, mainBefore: CatalogSource?) {
         if wasLinked { return }
         if s == .SPOTIFY || mainBefore == nil || mainBefore == s { choose(s) } else { pinCurrentTo(mainBefore) }
+        NotificationCenter.default.post(name: .accountLinked, object: s)
     }
 
     private func pinCurrentTo(_ s: CatalogSource?) {
@@ -157,4 +158,5 @@ final class MainAccount: ObservableObject {
 
 extension Notification.Name {
     static let mainAccountChanged = Notification.Name("drx.mainAccountChanged")
+    static let accountLinked = Notification.Name("drx.accountLinked")
 }
