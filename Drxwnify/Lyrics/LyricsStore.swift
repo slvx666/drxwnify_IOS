@@ -154,7 +154,10 @@ final class LyricsStore {
         guard let url = components?.url,
               let response = try? await HTTP.get(url, headers: ["User-Agent": Self.ua], timeout: 12), response.isSuccess,
               let list = JSON.array(response.data) as? [JSONObject] else { return [] }
-        return list.prefix(20).compactMap { object in
+        return list.filter {
+            LyricsMatch.isSameSong(candidateTitle: $0.str("trackName") ?? "", candidateArtist: $0.str("artistName") ?? "",
+                                   title: track.title, artists: track.artists.map(\.name) + [artist])
+        }.prefix(20).compactMap { object in
             let raw = object.str("syncedLyrics") ?? object.str("plainLyrics")
             guard let raw = raw, !raw.isEmpty else { return nil }
             return Lyrics(raw: raw, provider: "LrcLib")
@@ -276,7 +279,10 @@ final class LyricsStore {
         guard let url = s?.url, let r = try? await HTTP.get(url, headers: ["User-Agent": Self.ua], timeout: 10), r.isSuccess,
               let list = JSON.array(r.data) as? [JSONObject] else { return nil }
         let wanted = Double(t.durationMs) / 1000
+        let artists = t.artists.map(\.name) + t.artistNames.components(separatedBy: CharacterSet(charactersIn: ",&"))
         let close = list.filter { o in
+            guard LyricsMatch.isSameSong(candidateTitle: o.str("trackName") ?? "", candidateArtist: o.str("artistName") ?? "",
+                                         title: t.title, artists: artists) else { return false }
             guard wanted > 0, let d = o.double("duration") else { return true }
             return abs(d - wanted) <= 5
         }

@@ -43,6 +43,7 @@ testLikedView()
 testLocalLikes()
 testCollabPlaylists()
 testSpotifyAlbums()
+testLyricsMatch()
 await testProvidersLive()
 testNostr(vectors: ProcessInfo.processInfo.environment["NOSTR_VECTORS"] ?? "")
 

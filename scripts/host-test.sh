@@ -24,6 +24,8 @@ SOURCES=(
   Drxwnify/Home/HomeFeedRules.swift
   Drxwnify/Playback/SponsorBlockManager.swift
   Drxwnify/Playback/PlaybackRecoveryRules.swift
+  Drxwnify/Lyrics/LyricsProviders.swift
+  Drxwnify/Lyrics/LyricsMatch.swift
   Drxwnify/Spotify/SpotifyModels.swift
   Drxwnify/Spotify/AlbumCache.swift
   Drxwnify/Spotify/SpotifyTrackSorting.swift
