@@ -78,7 +78,8 @@ final class AppEnvironment: ObservableObject {
         UserDefaults.standard.set(prefs.settings.get(PK.appThemePreset) ?? AppTheme.standard.rawValue, forKey: "appThemePreset")
         AppTheme.current.applyAppearance()
         friends = FriendsHub(prefs: prefs, database: database)
-        Task { @MainActor in CollabPlaylistManager.shared.configure(friends) }
+        let friendHub = friends
+        Task { @MainActor in CollabPlaylistManager.shared.configure(friendHub) }
         chats = ChatHub(friends: friends, prefs: prefs)
         downloads = DownloadManager(engine: audio, database: database, settings: prefs.settings)
         LocalLikes.configure(api: spotify, database: database, audio: audio)

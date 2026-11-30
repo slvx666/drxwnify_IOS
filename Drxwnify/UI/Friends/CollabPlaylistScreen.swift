@@ -21,7 +21,7 @@ struct CollabPlaylistScreen: View {
         List {
             if let playlist {
                 Section {
-                    Button(action: play) {
+                    Button(action: { play() }) {
                         Label(L("play"), systemImage: "play.fill")
                     }
                     .disabled(queue.isEmpty)
