@@ -18,7 +18,7 @@ final class SpotifyAPI {
     var yandex: YandexAPI?
     /// ВК как каталог (Android 2.3.0): `src:VK:`/`vk_`/`vkar_`-id идут туда.
     var vkCatalog: VkCatalog?
-    private let ytmCatalog = YtmCatalog()
+    let ytmCatalog = YtmCatalog()
     var settings: TypedStore?
 
     /// Основной аккаунт кормит медиатеку, «Любимые» и поиск (`MainAccount`).

@@ -39,7 +39,7 @@ struct ExperimentalThemeBackground: View {
                     context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: radius, height: radius)), with: .color(ink))
                 }
                 for (x, y, radius) in [(0.04, 0.08, 26.0), (0.97, 0.42, 20.0), (0.1, 0.94, 30.0)] {
-                    splatter(&context, CGPoint(x: size.width * x, y: size.height * y), radius: radius, color: paint, seed: Int(x * 1000))
+                    splatter(&context, center: CGPoint(x: size.width * x, y: size.height * y), radius: radius, color: paint, seed: Int(x * 1000))
                 }
                 for index in 0..<5 {
                     let x = size.width * (0.05 + unit(index, 73, 11, 97) * 0.9)
