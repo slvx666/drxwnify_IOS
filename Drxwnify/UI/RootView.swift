@@ -190,7 +190,7 @@ struct RootView: View {
                     id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
                     albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
             #endif
-            case "friendlikes": env.debugSheet = raw
+            case "friendlikes", "podcast": env.debugSheet = raw
             case "discography": env.debugSheet = raw
             case "collab": env.debugSheet = raw
             case "close": env.linkTarget = nil; env.debugSheet = nil; showPlayer = false
@@ -221,7 +221,7 @@ struct RootView: View {
         case "alarm": AlarmSettingsScreen()
         case "youtube": YouTubeLoginScreen()
         case "spotifypreload": SpotifyPreloadScreen()
-        case "podcasts": LibraryPodcastsScreen()
+        case "podcasts": List { LibraryPodcastsScreen() }.listStyle(PlainListStyle())
         case "accountsetup": AccountSetupScreen(source: .SPOTIFY)
         case "pushlocal": PushLocalPlaylistsScreen()
         case "listentogethersettings": ListenTogetherSettingsScreen(settings: env.prefs.settings)
