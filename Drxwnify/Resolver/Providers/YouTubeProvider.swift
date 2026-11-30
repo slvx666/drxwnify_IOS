@@ -367,7 +367,7 @@ final class YouTubeProvider: AudioProvider {
             "context": ["client": ctx],
             "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
         ]
-        if let pot = poToken?.playerRequestPoToken, !pot.isEmpty {
+        if c.name != "ANDROID", let pot = poToken?.playerRequestPoToken, !pot.isEmpty {
             body["serviceIntegrityDimensions"] = ["poToken": pot]
         }
         var headers = ["User-Agent": c.userAgent, "X-YouTube-Client-Name": c.id, "X-YouTube-Client-Version": c.version]
@@ -386,14 +386,14 @@ final class YouTubeProvider: AudioProvider {
 
             var streamUrl: URL?
             if let s = f.str("url"), !s.isEmpty {
-                let transformed = await YouTubeJsSolver.shared.transformNParamInUrl(s)
+                let transformed = c.name == "ANDROID" ? s : await YouTubeJsSolver.shared.transformNParamInUrl(s)
                 streamUrl = URL(string: transformed)
             } else if let cipher = f.str("signatureCipher") ?? f.str("cipher") {
                 streamUrl = try? await YouTubeJsSolver.shared.deobfuscateStreamUrl(cipher)
             }
 
             guard var finalUrl = streamUrl else { continue }
-            if let pot = poToken?.streamingDataPoToken, !pot.isEmpty {
+            if c.name != "ANDROID", let pot = poToken?.streamingDataPoToken, !pot.isEmpty {
                 let urlStr = finalUrl.absoluteString
                 if !urlStr.contains("&pot=") && !urlStr.contains("?pot=") {
                     let sep = urlStr.contains("?") ? "&" : "?"
