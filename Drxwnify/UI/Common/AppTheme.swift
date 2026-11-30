@@ -5,12 +5,18 @@ import UIKit
 /// цвет акцента, фон, поверхности и текст; Gruvbox и Linux — моноширинный шрифт. Стандартная — системная.
 enum AppTheme: String, CaseIterable, Identifiable {
     case standard = "STANDARD", gruvbox = "GRUVBOX", linux = "LINUX", sakura = "SAKURA", synthwave = "SYNTHWAVE", catppuccin = "CATPPUCCIN", monochrome = "MONOCHROME"
+    case gothic = "GOTHIC", street = "STREET", breakcore = "BREAKCORE"
 
     var id: String { rawValue }
 
     var titleKey: String { "app_theme_" + rawValue.lowercased() }
     var descriptionKey: String { titleKey + "_desc" }
-    var isExperimental: Bool { false }
+    var isExperimental: Bool {
+        switch self {
+        case .gothic, .street, .breakcore: return true
+        default: return false
+        }
+    }
 
     struct Palette {
         var accent: UInt32
@@ -30,6 +36,9 @@ enum AppTheme: String, CaseIterable, Identifiable {
         case .synthwave: return Palette(accent: 0xFF4FA8, background: 0x1A1033, surface: 0x34265A, text: 0xF3E8FF, secondaryText: 0xCBB8EE)
         case .catppuccin: return Palette(accent: 0xCBA6F7, background: 0x1E1E2E, surface: 0x313244, text: 0xCDD6F4, secondaryText: 0xBAC2DE)
         case .monochrome: return Palette(accent: 0xFFFFFF, background: 0x0A0A0A, surface: 0x1F1F1F, text: 0xF2F2F2, secondaryText: 0xA8A8A8)
+        case .gothic: return Palette(accent: 0xB9A6C4, background: 0x0E0C10, surface: 0x221D27, text: 0xE6E0EA, secondaryText: 0xA69DAE)
+        case .street: return Palette(accent: 0xE38BD2, background: 0x121212, surface: 0x282828, text: 0xEDEDED, secondaryText: 0xA3A3A3)
+        case .breakcore: return Palette(accent: 0xA69BD6, background: 0x08080C, surface: 0x1B1B24, text: 0xE4E4EC, secondaryText: 0x9A9AB0)
         }
     }
 
@@ -181,6 +190,9 @@ enum LibraryAccent {
         case (.linux, .VK): hex = 0x729FCF
         case (.linux, .YOUTUBE): hex = 0xEF2929
         case (.monochrome, _): hex = 0xFFFFFF
+        case (.gothic, _): hex = 0xB9A6C4
+        case (.street, _): hex = 0xE38BD2
+        case (.breakcore, _): hex = 0xA69BD6
         }
         return Color(UIColor(hex: hex))
     }
