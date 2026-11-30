@@ -434,6 +434,13 @@ final class LibraryStore: ObservableObject {
         changed()
     }
 
+    func setPlaylistThumbnail(_ id: String, url: String?) {
+        try? database.pool.write {
+            try $0.execute(sql: "UPDATE playlist SET thumbnailUrl = ?, lastUpdateTime = ? WHERE id = ?", arguments: [url, SongStore.nowMs(), id])
+        }
+        changed()
+    }
+
     func deletePlaylist(_ id: String) {
         try? database.pool.write { try $0.execute(sql: "DELETE FROM playlist WHERE id = ?", arguments: [id]) }
         changed()

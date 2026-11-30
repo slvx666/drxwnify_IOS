@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 /// Список треков своей библиотеки: «Понравившиеся», «Топ», все треки (LIB-003, LIB-019).
 struct LocalTrackListScreen: View {
@@ -129,6 +131,8 @@ private struct LocalPlaylistContent: View {
     @State private var renaming = false
     @State private var confirmDelete = false
     @State private var query = ""
+    @State private var pickingCover = false
+    @State private var thumbnailUrl: String?
 
     private var shown: [PlaylistEntry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -141,7 +145,7 @@ private struct LocalPlaylistContent: View {
             VStack(spacing: 10) {
                 PlaylistCover(playlist: LocalPlaylist(id: playlist.id, name: name, songCount: entries.count,
                                                       thumbnails: Array(entries.compactMap { $0.track.artworkUrl }.prefix(4)),
-                                                      thumbnailUrl: nil, isEditable: playlist.isEditable), size: UIMetrics.scaled(170))
+                                                      thumbnailUrl: thumbnailUrl, isEditable: playlist.isEditable), size: UIMetrics.scaled(170))
                 if renaming {
                     TextField(L("playlist_name"), text: $name, onCommit: commitRename)
                         .multilineTextAlignment(.center)
@@ -187,6 +191,10 @@ private struct LocalPlaylistContent: View {
                     Label(L(editing ? "ios_done" : "sort_by_custom"), systemImage: editing ? "checkmark" : "arrow.up.arrow.down")
                 }
                 Button(action: { renaming = true }) { Label(L("edit_playlist"), systemImage: "pencil") }
+                Button(action: { pickingCover = true }) { Label(L("edit_playlist_cover"), systemImage: "photo") }
+                if thumbnailUrl != nil {
+                    Button(role: .destructive, action: removeCover) { Label(L("delete"), systemImage: "photo") }
+                }
             }
             Button(action: { confirmDelete = true }) { Label(L("delete"), systemImage: "trash") }
         } label: {
@@ -199,11 +207,29 @@ private struct LocalPlaylistContent: View {
             }
             Button(L("cancel"), role: .cancel) {}
         }
+        .sheet(isPresented: $pickingCover) {
+            PlaylistCoverPicker { image in
+                guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+                let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("playlist_covers", isDirectory: true)
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let url = directory.appendingPathComponent(playlist.id + ".jpg")
+                guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+                thumbnailUrl = url.absoluteString + "?v=\(Int(Date().timeIntervalSince1970))"
+                library.setPlaylistThumbnail(playlist.id, url: thumbnailUrl)
+            }
+        }
         .onAppear {
             if name.isEmpty { name = playlist.name }
+            thumbnailUrl = playlist.thumbnailUrl
             reload()
         }
         .onChange(of: library.revision) { _ in reload() }
+    }
+
+    private func removeCover() {
+        thumbnailUrl = nil
+        library.setPlaylistThumbnail(playlist.id, url: nil)
     }
 
     private func commitRename() {
@@ -217,6 +243,37 @@ private struct LocalPlaylistContent: View {
         DispatchQueue.global(qos: .userInitiated).async {
             let list = lib.playlistEntries(id)
             DispatchQueue.main.async { entries = list }
+        }
+    }
+}
+
+private struct PlaylistCoverPicker: UIViewControllerRepresentable {
+    let onPick: (UIImage) -> Void
+    @Environment(\.presentationMode) private var presentation
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .images
+        configuration.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let parent: PlaylistCoverPicker
+        init(_ parent: PlaylistCoverPicker) { self.parent = parent }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            parent.presentation.wrappedValue.dismiss()
+            guard let provider = results.first?.itemProvider, provider.canLoadObject(ofClass: UIImage.self) else { return }
+            provider.loadObject(ofClass: UIImage.self) { object, _ in
+                guard let image = object as? UIImage else { return }
+                DispatchQueue.main.async { self.parent.onPick(image) }
+            }
         }
     }
 }
