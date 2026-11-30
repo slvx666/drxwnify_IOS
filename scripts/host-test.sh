@@ -35,6 +35,7 @@ SOURCES=(
   Drxwnify/Catalog/LikedView.swift
   Drxwnify/Catalog/LocalLikeRules.swift
   Drxwnify/Catalog/YtmCatalog.swift
+  Drxwnify/Catalog/YtmPodcast.swift
   Drxwnify/Resolver/AudioModels.swift
   Drxwnify/Resolver/FuzzyTrackMatch.swift
   Drxwnify/Resolver/ParallelAudioResolver.swift

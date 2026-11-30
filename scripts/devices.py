@@ -60,6 +60,8 @@ SCREENS = {
     'alarm': ('settings/player', 'alarm'),
     'youtube': ('login', 'youtube'),
     'spotifypreload': ('settings/integrations/spotify_preload', 'spotifypreload'),
+    'podcasts': ('library_podcasts', 'podcasts'),
+    'podcast': ('online_podcast/MPSPdebug', 'podcast:MPSPdebug'),
     'accountsetup': ('account_setup/SPOTIFY/NONE', 'accountsetup'),
     'pushlocal': ('account_push_local', 'pushlocal'),
     'listentogethersettings': ('settings/integrations/listen_together', 'listentogethersettings'),

@@ -150,7 +150,7 @@ struct RootView: View {
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
     /// `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `discography:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
     /// `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`, `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`,
-    /// `friendlikes:<pubkey>`.
+    /// `friendlikes:<pubkey>`, `podcasts`, `podcast:<id>`.
     private func runDebugScreen() {
         #if DEBUG
         DebugSnapshot.startIfRequested()
@@ -221,6 +221,7 @@ struct RootView: View {
         case "alarm": AlarmSettingsScreen()
         case "youtube": YouTubeLoginScreen()
         case "spotifypreload": SpotifyPreloadScreen()
+        case "podcasts": LibraryPodcastsScreen()
         case "accountsetup": AccountSetupScreen(source: .SPOTIFY)
         case "pushlocal": PushLocalPlaylistsScreen()
         case "listentogethersettings": ListenTogetherSettingsScreen(settings: env.prefs.settings)
@@ -229,6 +230,8 @@ struct RootView: View {
         case "spectrum": SpectrumSheet(track: player.current ?? Track(
             id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
             albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
+        case let route where route.hasPrefix("podcast:"):
+            OnlinePodcastScreen(podcastId: String(route.dropFirst("podcast:".count)))
         case let route where route.hasPrefix("discography:"):
             let id = String(route.dropFirst("discography:".count))
             ArtistDiscographyScreen(artistId: id, name: "")

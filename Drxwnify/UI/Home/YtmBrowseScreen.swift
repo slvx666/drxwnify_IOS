@@ -63,6 +63,10 @@ struct YtmBrowseScreen: View {
             NavigationLink(destination: SpotifyPlaylistScreen(playlistId: playlist.id, name: playlist.name, imageUrl: playlist.images.first?.url)) {
                 entityRow(title: playlist.name, subtitle: playlist.owner?.displayName, image: playlist.images.best(minWidth: 120), symbol: "music.note.list")
             }
+        case .podcast(let podcast):
+            NavigationLink(destination: OnlinePodcastScreen(podcastId: podcast.id)) {
+                entityRow(title: podcast.title, subtitle: podcast.author, image: podcast.thumbnail, symbol: "mic.fill")
+            }
         }
     }
 

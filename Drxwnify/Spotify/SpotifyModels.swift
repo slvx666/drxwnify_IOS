@@ -206,8 +206,9 @@ struct SpotifySearchResult {
     var albums: [SpotifyAlbum] = []
     var artists: [SpotifyArtist] = []
     var playlists: [SpotifyPlaylist] = []
+    var podcasts: [YtmPodcast] = []
 
-    var isEmpty: Bool { tracks.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty }
+    var isEmpty: Bool { tracks.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty && podcasts.isEmpty }
 }
 
 struct SpotifyArtistDiscography {

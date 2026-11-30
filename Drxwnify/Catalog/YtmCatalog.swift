@@ -2,7 +2,7 @@ import Foundation
 
 final class YtmCatalog {
     enum SearchFilter {
-        case songs, videos, albums, artists, playlists
+        case songs, videos, albums, artists, playlists, podcasts
 
         var params: String? {
             switch self {
@@ -11,6 +11,7 @@ final class YtmCatalog {
             case .albums: return "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D"
             case .artists: return "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D"
             case .playlists: return nil
+            case .podcasts: return "EgWKAQJQAWoKEAkQChAFEAMQBA%3D%3D"
             }
         }
     }
@@ -33,6 +34,7 @@ final class YtmCatalog {
             case album(SpotifyAlbum)
             case artist(SpotifyArtist)
             case playlist(SpotifyPlaylist)
+            case podcast(YtmPodcast)
         }
 
         let kind: Kind
@@ -42,6 +44,7 @@ final class YtmCatalog {
             case .album(let value): return value.id
             case .artist(let value): return value.id
             case .playlist(let value): return value.id
+            case .podcast(let value): return value.id
             }
         }
     }
@@ -54,11 +57,12 @@ final class YtmCatalog {
         var id: String { "\(title)|\(browseId ?? "")|\(params ?? "")" }
     }
 
-    private enum Entity {
+    enum Entity {
         case song(YouTubeProvider.Song)
         case album(SpotifyAlbum)
         case artist(SpotifyArtist)
         case playlist(SpotifyPlaylist)
+        case podcast(YtmPodcast)
     }
 
     private static let remixVersion = "1.20260213.01.00"
@@ -266,7 +270,7 @@ final class YtmCatalog {
         try await setPlaylistSavedRaw(Self.raw(id), saved: saved)
     }
 
-    private func setPlaylistSavedRaw(_ rawId: String, saved: Bool) async throws {
+    func setPlaylistSavedRaw(_ rawId: String, saved: Bool) async throws {
         guard YouTubeAuth.isLoggedIn else { throw SpotifyError(statusCode: 401, message: "YouTube account not linked") }
         _ = try await post(saved ? "like/like" : "like/removelike", body: [
             "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": Self.remixVersion, "hl": "en", "gl": "US"]],
@@ -319,14 +323,14 @@ final class YtmCatalog {
         return page
     }
 
-    private func browse(_ id: String) async throws -> JSONObject {
+    func browse(_ id: String) async throws -> JSONObject {
         try await post("browse", body: [
             "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": Self.remixVersion, "hl": "en", "gl": "US"]],
             "browseId": id,
         ])
     }
 
-    private func post(_ operation: String, body: JSONObject) async throws -> JSONObject {
+    func post(_ operation: String, body: JSONObject) async throws -> JSONObject {
         var request = URLRequest(url: URL(string: "https://music.youtube.com/youtubei/v1/\(operation)?prettyPrint=false")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 10
@@ -356,6 +360,7 @@ final class YtmCatalog {
         var albumIds = Set<String>()
         var artistIds = Set<String>()
         var playlistIds = Set<String>()
+        var podcastIds = Set<String>()
         for section in sections {
             let items = section.obj("musicShelfRenderer")?.objects("contents")
                 ?? section.obj("itemSectionRenderer")?.objects("contents") ?? []
@@ -375,6 +380,9 @@ final class YtmCatalog {
                 case .playlist(let playlist):
                     guard filter == nil || filter == .playlists else { continue }
                     if playlistIds.insert(playlist.id).inserted { result.playlists.append(playlist) }
+                case .podcast(let podcast):
+                    guard filter == nil || filter == .podcasts else { continue }
+                    if podcastIds.insert(podcast.id).inserted { result.podcasts.append(podcast) }
                 }
             }
         }
@@ -382,7 +390,7 @@ final class YtmCatalog {
         return result
     }
 
-    private static func parseResponsive(_ item: JSONObject) -> Entity? {
+    static func parseResponsive(_ item: JSONObject) -> Entity? {
         guard let renderer = item.obj("musicResponsiveListItemRenderer") else { return nil }
         let columns = renderer.objects("flexColumns").map {
             $0.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")?.objects("runs") ?? []
@@ -430,6 +438,10 @@ final class YtmCatalog {
             let owner = ownerRun.map { SpotifyPlaylistOwner(id: $0.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId") ?? "", displayName: $0.str("text")) }
             return .playlist(SpotifyPlaylist(id: entity(rawId), name: title, images: thumbnail, owner: owner,
                                              totalTracks: count, uri: "ytm:playlist:\(entity(rawId).dropFirst(prefix.count))"))
+        case "MUSIC_PAGE_TYPE_PODCAST":
+            return .podcast(YtmPodcast(id: rawId, title: title,
+                                       author: columns.count > 1 ? columns[1].compactMap { $0.str("text") }.first : nil,
+                                       thumbnail: thumbnail.last?.url))
         default:
             return nil
         }
@@ -476,6 +488,7 @@ final class YtmCatalog {
         case .album(let album): return BrowseItem(kind: .album(album))
         case .artist(let artist): return BrowseItem(kind: .artist(artist))
         case .playlist(let playlist): return BrowseItem(kind: .playlist(playlist))
+        case .podcast(let podcast): return BrowseItem(kind: .podcast(podcast))
         }
     }
 
@@ -523,7 +536,7 @@ final class YtmCatalog {
                     }
                 case .artist(let related):
                     if related.id != id && artistIds.insert(related.id).inserted { page.related.append(related) }
-                case .playlist:
+                case .playlist, .podcast:
                     continue
                 }
             }
@@ -534,7 +547,7 @@ final class YtmCatalog {
         return page
     }
 
-    private static func parseTwoRow(_ item: JSONObject) -> Entity? {
+    static func parseTwoRow(_ item: JSONObject) -> Entity? {
         guard let renderer = item.obj("musicTwoRowItemRenderer"),
               let title = text(renderer.obj("title")) else { return nil }
         let browse = renderer.obj("navigationEndpoint")?.obj("browseEndpoint")
@@ -556,6 +569,8 @@ final class YtmCatalog {
         case "MUSIC_PAGE_TYPE_PLAYLIST":
             let owner = subtitle.first.map { SpotifyPlaylistOwner(id: "", displayName: $0) }
             return .playlist(SpotifyPlaylist(id: entity(rawId), name: title, images: thumb, owner: owner, uri: "ytm:playlist:\(rawId)"))
+        case "MUSIC_PAGE_TYPE_PODCAST":
+            return .podcast(YtmPodcast(id: rawId, title: title, author: subtitle.first, thumbnail: thumb.last?.url))
         default:
             return nil
         }
@@ -583,7 +598,7 @@ final class YtmCatalog {
         return PlaylistPage(playlist: playlist, tracks: tracks)
     }
 
-    private static func track(_ song: YouTubeProvider.Song) -> SpotifyTrack {
+    static func track(_ song: YouTubeProvider.Song) -> SpotifyTrack {
         SpotifyTrack(id: song.videoId, name: song.title,
                      artists: song.artists.map { SpotifySimpleArtist(name: $0) },
                      album: song.thumbnail.map { SpotifySimpleAlbum(images: [SpotifyImage(url: $0)]) },
@@ -608,7 +623,7 @@ final class YtmCatalog {
         }
     }
 
-    private static func singleColumnSections(_ root: JSONObject) -> [JSONObject] {
+    static func singleColumnSections(_ root: JSONObject) -> [JSONObject] {
         root.obj("contents")?.obj("singleColumnBrowseResultsRenderer")?.objects("tabs").first?
             .obj("tabRenderer")?.obj("content")?.obj("sectionListRenderer")?.objects("contents") ?? []
     }

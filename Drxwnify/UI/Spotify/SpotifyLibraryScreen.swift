@@ -16,7 +16,7 @@ private struct SpotifyLibraryContent: View {
     @ObservedObject var session: SpotifyTokenManager.State
 
     private enum Filter: String, CaseIterable, Identifiable {
-        case all, songs, playlists, albums, artists, reviews, vk, concerts, spotifyTab, yandexTab
+        case all, songs, playlists, albums, artists, podcasts, reviews, vk, concerts, spotifyTab, yandexTab
         var id: String { rawValue }
 
         var title: String {
@@ -26,6 +26,7 @@ private struct SpotifyLibraryContent: View {
             case .playlists: return L("filter_playlists")
             case .albums: return L("filter_albums")
             case .artists: return L("filter_artists")
+            case .podcasts: return L("filter_podcasts")
             case .reviews: return "drxwnslvt's"
             case .vk: return "VK"
             case .concerts: return L("concerts_chip")
@@ -285,7 +286,7 @@ private struct SpotifyLibraryContent: View {
         let filtered: [SpotifyLibraryEntry]
         switch filter {
         case .all: filtered = all
-        case .songs, .reviews, .vk, .concerts, .spotifyTab, .yandexTab: filtered = []
+        case .songs, .podcasts, .reviews, .vk, .concerts, .spotifyTab, .yandexTab: filtered = []
         case .playlists: filtered = all.filter { $0.kind == .playlist || $0.kind == .folder || $0.kind == .likedSongs }
         case .albums: filtered = all.filter { $0.kind == .album }
         case .artists: filtered = all.filter { $0.kind == .artist }
@@ -335,7 +336,7 @@ private struct SpotifyLibraryContent: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparatorHiddenCompat()  // разделители — только между альбомами/треками, не у шапки
-            if filter != .reviews && filter != .vk && filter != .concerts && filter != .spotifyTab && filter != .yandexTab {
+            if filter != .reviews && filter != .vk && filter != .concerts && filter != .spotifyTab && filter != .yandexTab && filter != .podcasts {
                 toolsRow
                     .listRowBackground(Color.clear)
                     .listRowSeparatorHiddenCompat()
@@ -348,6 +349,8 @@ private struct SpotifyLibraryContent: View {
                 AccountTabSection(source: .SPOTIFY)
             } else if filter == .yandexTab {
                 AccountTabSection(source: .YANDEX)
+            } else if filter == .podcasts {
+                LibraryPodcastsScreen()
             } else if filter == .concerts {
                 ConcertsSection()
             } else {
@@ -424,6 +427,7 @@ private struct SpotifyLibraryContent: View {
     /// с выбором — «✕» и одна выбранная, у «Плейлистов» справа «+» (создать / импортировать).
     private var chipList: [Filter] {
         var list: [Filter] = [.albums, .artists, .songs, .playlists]
+        if MainAccount.shared.main == .YOUTUBE { list.append(.podcasts) }
         if env.friends.selfVerified { list.append(.reviews) }
         // Другие привязанные аккаунты — вкладками, если включены на странице аккаунта (Android 2.3.0).
         let tabs = MainAccount.shared.tabs

@@ -4,7 +4,7 @@ import GRDB
 /// Поиск по каталогу Spotify (UI этапа 5): строка поиска, история, фильтры-чипы, результаты по разделам.
 struct SearchScreen: View {
     enum Filter: String, CaseIterable {
-        case all, songs, videos, artists, albums, playlists
+        case all, songs, videos, artists, albums, playlists, podcasts
 
         var title: String {
             switch self {
@@ -14,6 +14,7 @@ struct SearchScreen: View {
             case .artists: return L("artists")
             case .albums: return L("albums")
             case .playlists: return L("playlists")
+            case .podcasts: return L("filter_podcasts")
             }
         }
     }
@@ -133,7 +134,7 @@ struct SearchScreen: View {
 
     private var visibleFilters: [Filter] {
         guard model.source == .sources else {
-            return Filter.allCases.filter { $0 != .videos || model.source == .youtube }
+            return Filter.allCases.filter { ($0 != .videos && $0 != .podcasts) || model.source == .youtube }
         }
         var filters: [Filter] = [.songs, .artists]
         if model.onlySource == .VK || (model.onlySource == nil && env.audio.provider(.VK)?.isReady() == true) { filters.append(.albums) }
@@ -323,6 +324,15 @@ struct SearchScreen: View {
                         NavigationLink(destination: SpotifyPlaylistScreen(playlistId: p.id, name: p.name,
                                                                           imageUrl: p.images.best(minWidth: 300))) {
                             entry(p.images.best(minWidth: 150), p.name, p.owner?.displayName ?? L("ios_playlist"))
+                        }
+                        .themedRow()
+                    }
+                }
+                if (filter == .all || filter == .podcasts) && !r.podcasts.isEmpty {
+                    sectionTitle(L("filter_podcasts"))
+                    ForEach(short ? Array(r.podcasts.prefix(4)) : r.podcasts) { podcast in
+                        NavigationLink(destination: OnlinePodcastScreen(podcastId: podcast.id)) {
+                            entry(podcast.thumbnail, podcast.title, podcast.author ?? L("filter_podcasts"))
                         }
                         .themedRow()
                     }
@@ -781,6 +791,7 @@ final class SearchModel: ObservableObject {
         case .artists: catalogFilter = .artists
         case .albums: catalogFilter = .albums
         case .playlists: catalogFilter = .playlists
+        case .podcasts: catalogFilter = .podcasts
         }
         return try await youtube.search(q, filter: catalogFilter)
     }
