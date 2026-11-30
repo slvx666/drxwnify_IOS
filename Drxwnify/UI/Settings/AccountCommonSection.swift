@@ -47,11 +47,11 @@ struct AccountCommonSection: View {
                 }
             }
             // Основной: импортированные в приложение плейлисты (файлы, ссылки) можно создать и в нём.
-            if isMain, remote.localImportCount > 0 {
+            if isMain, remote.localImportCount > 0 || !remote.jobs.isEmpty {
                 Section(header: Text(L("account_section_transfer"))) {
-                    Button(action: { remote.pushLocalImports(env: env) }) {
+                    NavigationLink(destination: PushLocalPlaylistsScreen()) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L("push_local_title", source.title)).foregroundColor(.primary)
+                            Text(L("push_local_title", source.title))
                             Text(LPlural("push_local_desc", remote.localImportCount)).font(.caption).foregroundColor(.secondary)
                         }
                     }

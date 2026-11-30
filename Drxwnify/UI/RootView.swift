@@ -208,6 +208,7 @@ struct RootView: View {
         case "youtube": YouTubeLoginScreen()
         case "spotifypreload": SpotifyPreloadScreen()
         case "accountsetup": AccountSetupScreen(source: .SPOTIFY)
+        case "pushlocal": PushLocalPlaylistsScreen()
         case "listentogethersettings": ListenTogetherSettingsScreen(settings: env.prefs.settings)
         case "sponsorblock": SponsorBlockSettingsScreen(settings: env.prefs.settings)
         case "sources": MusicSourcesScreen()

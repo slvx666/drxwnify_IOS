@@ -61,6 +61,7 @@ SCREENS = {
     'youtube': ('login', 'youtube'),
     'spotifypreload': ('settings/integrations/spotify_preload', 'spotifypreload'),
     'accountsetup': ('account_setup/SPOTIFY/NONE', 'accountsetup'),
+    'pushlocal': ('account_push_local', 'pushlocal'),
     'listentogethersettings': ('settings/integrations/listen_together', 'listentogethersettings'),
     'sponsorblock': ('settings/player/sponsorblock', 'sponsorblock'),
     'sources': ('settings/integrations/sources', 'sources'),

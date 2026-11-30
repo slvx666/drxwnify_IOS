@@ -59,11 +59,18 @@ final class RemotePlaylists: ObservableObject {
         refreshImports()
     }
 
-    private func importedIds() -> [String] {
-        guard let lib = env?.library else { return [] }
-        let have = Set(lib.playlists().map { $0.id })
-        return (UserDefaults.standard.stringArray(forKey: importsKey) ?? []).filter { have.contains($0) }
+    struct ImportedPlaylist: Identifiable {
+        let id: String
+        let name: String
     }
+
+    func importedPlaylists() -> [ImportedPlaylist] {
+        guard let lib = env?.library else { return [] }
+        let imported = Set(UserDefaults.standard.stringArray(forKey: importsKey) ?? [])
+        return lib.playlists().filter { imported.contains($0.id) }.map { ImportedPlaylist(id: $0.id, name: $0.name) }
+    }
+
+    private func importedIds() -> [String] { importedPlaylists().map(\.id) }
 
     func isPushed(_ localId: String, _ target: CatalogSource) -> Bool {
         jobs.contains { $0.localId == localId && $0.target == target.rawValue && $0.step != .FAILED }
