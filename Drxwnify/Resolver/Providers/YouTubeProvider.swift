@@ -377,10 +377,11 @@ final class YouTubeProvider: AudioProvider {
         guard status == "OK", let data = root.obj("streamingData") else {
             throw Failure(message: status)
         }
+        let videoDurationMs = (root.obj("videoDetails")?.int("lengthSeconds") ?? 0) * 1000
         var best: (JSONObject, Int, URL, Bool)?
         for f in data.objects("adaptiveFormats") + data.objects("formats") {
             guard let mime = f.str("mimeType") else { continue }
-            let durationMs = f.int("approxDurationMs") ?? 0
+            let durationMs = f.int("approxDurationMs") ?? videoDurationMs
             let progressive = Self.prefersProgressiveMP4(mimeType: mime, durationMs: durationMs)
             guard mime.hasPrefix("audio/mp4") || progressive else { continue }
             // Дорожки дубляжа пропускаем: нужна оригинальная.
