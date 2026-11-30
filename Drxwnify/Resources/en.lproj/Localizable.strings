@@ -2186,6 +2186,9 @@
 "theme_launcher_icon_applied" = "Icon changed — the launcher will update it in a few seconds";
 "theme_launcher_icon_desc" = "The launcher needs a few seconds. If the home-screen shortcut disappears, add it again.";
 "theme_mode" = "Theme Mode";
+"satanic_day" = "Day";
+"satanic_dusk" = "Dusk";
+"satanic_night" = "Night";
 "theme_palette_standard_only" = "The palette applies to the Standard theme";
 "this_week" = "This week";
 "time_transfer_convert" = "Convert";

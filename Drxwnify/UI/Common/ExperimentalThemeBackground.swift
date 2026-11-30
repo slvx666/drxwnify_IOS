@@ -5,6 +5,14 @@ struct ExperimentalThemeBackground: View {
 
     var body: some View {
         switch theme {
+        case .satanic:
+            let suffix = theme.satanicMode == "OFF" ? "_light" : (theme.satanicMode == "DUSK" ? "_dusk" : "")
+            if let image = UIImage(named: "satanic_library" + suffix) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .opacity(0.9)
+            }
         case .gothic:
             if let image = UIImage(named: "gothic_home") {
                 Image(uiImage: image)

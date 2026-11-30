@@ -5,7 +5,7 @@ import UIKit
 /// цвет акцента, фон, поверхности и текст; Gruvbox и Linux — моноширинный шрифт. Стандартная — системная.
 enum AppTheme: String, CaseIterable, Identifiable {
     case standard = "STANDARD", gruvbox = "GRUVBOX", linux = "LINUX", sakura = "SAKURA", synthwave = "SYNTHWAVE", catppuccin = "CATPPUCCIN", monochrome = "MONOCHROME"
-    case gothic = "GOTHIC", street = "STREET", breakcore = "BREAKCORE"
+    case satanic = "SATANIC", gothic = "GOTHIC", street = "STREET", breakcore = "BREAKCORE"
 
     var id: String { rawValue }
 
@@ -13,7 +13,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var descriptionKey: String { titleKey + "_desc" }
     var isExperimental: Bool {
         switch self {
-        case .gothic, .street, .breakcore: return true
+        case .satanic, .gothic, .street, .breakcore: return true
         default: return false
         }
     }
@@ -36,15 +36,33 @@ enum AppTheme: String, CaseIterable, Identifiable {
         case .synthwave: return Palette(accent: 0xFF4FA8, background: 0x1A1033, surface: 0x34265A, text: 0xF3E8FF, secondaryText: 0xCBB8EE)
         case .catppuccin: return Palette(accent: 0xCBA6F7, background: 0x1E1E2E, surface: 0x313244, text: 0xCDD6F4, secondaryText: 0xBAC2DE)
         case .monochrome: return Palette(accent: 0xFFFFFF, background: 0x0A0A0A, surface: 0x1F1F1F, text: 0xF2F2F2, secondaryText: 0xA8A8A8)
+        case .satanic:
+            switch satanicMode {
+            case "OFF": return Palette(accent: 0x0A0A0A, background: 0xD4CFC0, surface: 0xCEC7B4, text: 0x0A0A0A, secondaryText: 0x3F3C36)
+            case "DUSK": return Palette(accent: 0x0B0907, background: 0x8C836C, surface: 0x837962, text: 0x0B0907, secondaryText: 0x2C271F)
+            default: return Palette(accent: 0xD0D0D0, background: 0x080808, surface: 0x171717, text: 0xE5E5E5, secondaryText: 0xA0A0A0)
+            }
         case .gothic: return Palette(accent: 0xB9A6C4, background: 0x0E0C10, surface: 0x221D27, text: 0xE6E0EA, secondaryText: 0xA69DAE)
         case .street: return Palette(accent: 0xE38BD2, background: 0x121212, surface: 0x282828, text: 0xEDEDED, secondaryText: 0xA3A3A3)
         case .breakcore: return Palette(accent: 0xA69BD6, background: 0x08080C, surface: 0x1B1B24, text: 0xE4E4EC, secondaryText: 0x9A9AB0)
         }
     }
 
+    var satanicMode: String {
+        guard self == .satanic else { return "ON" }
+        let mode = UserDefaults.standard.string(forKey: "darkMode") ?? "ON"
+        if mode == "OFF" { return "OFF" }
+        return UserDefaults.standard.bool(forKey: "pureBlack") ? "ON" : "DUSK"
+    }
+
+    var preferredColorScheme: ColorScheme? {
+        self == .satanic && satanicMode != "ON" ? .light : (palette == nil ? nil : .dark)
+    }
+
     var monospaced: Bool { self == .gruvbox || self == .linux }
     var headingFontName: String? {
         switch self {
+        case .satanic: return "Metal Mania"
         case .gothic: return "True Gothic Cyr"
         case .street: return "Rubik Wet Paint"
         case .breakcore: return "Rubik Glitch"
@@ -132,6 +150,7 @@ struct ThemedRoot: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .preferredColorScheme(theme.preferredColorScheme)
             .accentColor(theme.accent)
             .font(theme.monospaced ? .system(.body, design: .monospaced) : .body)
             .background(
@@ -207,6 +226,7 @@ enum LibraryAccent {
         case (.linux, .VK): hex = 0x729FCF
         case (.linux, .YOUTUBE): hex = 0xEF2929
         case (.monochrome, _): hex = 0xFFFFFF
+        case (.satanic, _): hex = AppTheme.satanic.palette?.accent ?? 0xD0D0D0
         case (.gothic, _): hex = 0xB9A6C4
         case (.street, _): hex = 0xE38BD2
         case (.breakcore, _): hex = 0xA69BD6

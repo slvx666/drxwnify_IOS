@@ -201,6 +201,19 @@ struct AppearanceSettingsScreen: View {
                     themeRow(theme)
                 }
             }
+            if AppTheme.current == .satanic {
+                Section(header: Text(L("theme_mode"))) {
+                    Picker(L("theme_mode"), selection: Binding(
+                        get: { AppTheme.satanic.satanicMode },
+                        set: { env.setSatanicMode($0) }
+                    )) {
+                        Text(L("satanic_day")).tag("OFF")
+                        Text(L("satanic_dusk")).tag("DUSK")
+                        Text(L("satanic_night")).tag("ON")
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
             let experimentalThemes = AppTheme.allCases.filter(\.isExperimental)
             if !experimentalThemes.isEmpty {
                 Section(header: Text(L("experimental_themes_title"))) {

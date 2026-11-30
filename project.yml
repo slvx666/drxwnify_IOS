@@ -52,7 +52,7 @@ targets:
         UIFileSharingEnabled: true
         NSPhotoLibraryAddUsageDescription: "Сохранять обложки и клипы в «Фото»"
         NSMicrophoneUsageDescription: "Распознавание музыки по звуку вокруг"
-        UIAppFonts: [ThemeFonts/theme_gothic.ttf, ThemeFonts/theme_street.ttf, ThemeFonts/theme_glitch.ttf]
+        UIAppFonts: [ThemeFonts/theme_gothic.ttf, ThemeFonts/theme_street.ttf, ThemeFonts/theme_glitch.ttf, ThemeFonts/satanic_serif.ttf, ThemeFonts/metal_mania.ttf]
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleIcons:
           CFBundlePrimaryIcon:

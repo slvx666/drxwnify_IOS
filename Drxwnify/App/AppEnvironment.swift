@@ -76,6 +76,8 @@ final class AppEnvironment: ObservableObject {
         // Язык из настроек (в том числе из копии с Android) — до первого экрана.
         UserDefaults.standard.set(prefs.settings.get(PK.appLanguage) ?? AppLanguage.systemDefault, forKey: "appLanguage")
         UserDefaults.standard.set(prefs.settings.get(PK.appThemePreset) ?? AppTheme.standard.rawValue, forKey: "appThemePreset")
+        UserDefaults.standard.set(prefs.settings.get(PK.darkMode) ?? "AUTO", forKey: "darkMode")
+        UserDefaults.standard.set(prefs.settings.get(PK.pureBlack) ?? false, forKey: "pureBlack")
         AppTheme.current.applyAppearance()
         friends = FriendsHub(prefs: prefs, database: database)
         let friendHub = friends
@@ -131,6 +133,16 @@ final class AppEnvironment: ObservableObject {
         prefs.settings.set(PK.appThemePreset, theme.rawValue)
         UserDefaults.standard.set(theme.rawValue, forKey: "appThemePreset")
         theme.applyAppearance()
+        languageVersion += 1
+    }
+
+    func setSatanicMode(_ mode: String) {
+        let darkMode = mode == "OFF" ? "OFF" : "ON"
+        prefs.settings.set(PK.darkMode, darkMode)
+        prefs.settings.set(PK.pureBlack, mode == "ON")
+        UserDefaults.standard.set(darkMode, forKey: "darkMode")
+        UserDefaults.standard.set(mode == "ON", forKey: "pureBlack")
+        AppTheme.current.applyAppearance()
         languageVersion += 1
     }
 

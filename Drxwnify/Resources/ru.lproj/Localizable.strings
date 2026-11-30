@@ -2271,6 +2271,9 @@
 "theme_launcher_icon_applied" = "Иконка сменена — лаунчер обновит её через несколько секунд";
 "theme_launcher_icon_desc" = "Лаунчеру нужно несколько секунд. Если ярлык с рабочего стола пропал — добавь его снова.";
 "theme_mode" = "Режим темы";
+"satanic_day" = "День";
+"satanic_dusk" = "Сумерки";
+"satanic_night" = "Ночь";
 "theme_palette_standard_only" = "Палитра действует в стандартной теме";
 "this_week" = "На этой неделе";
 "time_transfer_convert" = "Перенести";
