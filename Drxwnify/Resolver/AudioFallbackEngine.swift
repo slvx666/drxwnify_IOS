@@ -204,6 +204,10 @@ final class AudioFallbackEngine {
 
     /// Кандидаты для трека, лучший первым. Пусто — нигде нет.
     func resolve(_ q: AudioQuery, forceRace: Bool = false, excluding: Set<AudioProviderId> = []) async -> [ProviderMatch] {
+        await resolve(q, forceRace: forceRace, excluding: excluding, pickMode: mode)
+    }
+
+    private func resolve(_ q: AudioQuery, forceRace: Bool, excluding: Set<AudioProviderId>, pickMode: SourcePickMode) async -> [ProviderMatch] {
         let key = q.cacheKey
         if !forceRace, let direct = SourceSearch.directMatch(q), !excluding.contains(direct.provider),
            isEnabled(direct.provider), provider(direct.provider)?.isReady() == true,
@@ -225,15 +229,15 @@ final class AudioFallbackEngine {
         }
         // 2–3. Ручной выбор и свежий автоматический из БД.
         let stored = load(key)
-        if let manual = stored.first(where: { $0.match.confidence >= Self.manualConfidence }),
+        if !forceRace, let manual = stored.first(where: { $0.match.confidence >= Self.manualConfidence }),
            await usable(manual.match, q, excluding: excluding) {
             await state.remember(key, [manual.match])
             return [manual.match]
         }
         if !forceRace, let sel = stored.first(where: { $0.selected }),
-           mode != .QUALITY || Date().timeIntervalSince(sel.matchedAt) < Self.selectionTTL {
-            let sorted = mode == .QUALITY
-                ? ParallelAudioResolver.sorted(stored.map { $0.match }, order: order, mode: mode)
+           pickMode != .QUALITY || Date().timeIntervalSince(sel.matchedAt) < Self.selectionTTL {
+            let sorted = pickMode == .QUALITY
+                ? ParallelAudioResolver.sorted(stored.map { $0.match }, order: order, mode: pickMode)
                 : [sel.match] + stored.map { $0.match }.filter { $0 != sel.match }
             var ok: [ProviderMatch] = []
             for m in sorted { if await usable(m, q, excluding: excluding) { ok.append(m) } }
@@ -249,13 +253,13 @@ final class AudioFallbackEngine {
 
         // 5. Гонка по всем активным, кроме Soulseek.
         let regular = active(excluding: excluding).filter { $0.id != .SOULSEEK }
-        var result = await race(q, regular)
+        var result = await race(q, regular, pickMode: pickMode)
         // 6. Повтор под 2-м и 3-м артистом коллаборации.
         if result.winner == nil && q.artists.count > 1 {
             for other in q.artists.dropFirst().prefix(Self.maxOtherArtists) {
                 var alt = q
                 alt.artists = [other] + q.artists.filter { $0 != other }
-                let r = await race(alt, regular)
+                let r = await race(alt, regular, pickMode: pickMode)
                 if r.winner != nil {
                     result = r
                     break
@@ -265,7 +269,7 @@ final class AudioFallbackEngine {
         // 7. Последний резерв — Soulseek.
         if result.winner == nil {
             let last = active(excluding: excluding).filter { $0.id == .SOULSEEK }
-            if !last.isEmpty { result = await race(q, last) }
+            if !last.isEmpty { result = await race(q, last, pickMode: pickMode) }
         }
         guard let winner = result.winner else {
             // 8. Не найдено.
@@ -282,15 +286,16 @@ final class AudioFallbackEngine {
         return ordered
     }
 
-    private func race(_ q: AudioQuery, _ providers: [AudioProvider]) async -> RaceResult {
+    private func race(_ q: AudioQuery, _ providers: [AudioProvider], pickMode: SourcePickMode? = nil) async -> RaceResult {
+        let selectedMode = pickMode ?? mode
         guard !providers.isEmpty else { return RaceResult(winner: nil, matches: [], answers: [:]) }
         let slow = await state.slowSet()
-        return await ParallelAudioResolver.resolve(query: q, providers: providers, mode: mode, slow: slow) { [weak self] late, answers in
+        return await ParallelAudioResolver.resolve(query: q, providers: providers, mode: selectedMode, slow: slow) { [weak self] late, answers in
             guard let self = self else { return }
             // Поздние ответы: сохраняются как версии для следующего раза; молчавшие помечаются медленными.
             let selectedBeforeLate = self.load(q.cacheKey).first(where: { $0.selected })?.match
             self.save(q, matches: late, selected: nil)
-            if self.mode != .QUALITY, let catalogId = q.catalogId,
+            if selectedMode != .QUALITY, let catalogId = q.catalogId,
                let current = selectedBeforeLate,
                let best = ParallelAudioResolver.sorted(late, order: self.order, mode: .QUALITY).first,
                best.expectedKbps >= current.expectedKbps + 64 {
@@ -314,10 +319,19 @@ final class AudioFallbackEngine {
 
     /// Поток для трека: известные совпадения по очереди, затем новая гонка без уже упавших.
     func stream(for q: AudioQuery) async throws -> ResolvedAudio {
+        try await stream(for: q, pickMode: nil)
+    }
+
+    /// Скачивание заново выбирает лучшую точную версию, а не быстрый вариант, выбранный плеером.
+    func streamForDownload(_ q: AudioQuery) async throws -> ResolvedAudio {
+        try await stream(for: q, pickMode: .QUALITY)
+    }
+
+    private func stream(for q: AudioQuery, pickMode: SourcePickMode?) async throws -> ResolvedAudio {
         if active().isEmpty { throw AudioResolveError.noSources }
         var tried = Set<String>()
         for attempt in 0..<2 {
-            let candidates = await resolve(q, forceRace: attempt > 0)
+            let candidates = await resolve(q, forceRace: pickMode != nil || attempt > 0, excluding: [], pickMode: pickMode ?? mode)
             for m in candidates {
                 let id = "\(m.provider.rawValue):\(m.trackId)"
                 if tried.contains(id) { continue }

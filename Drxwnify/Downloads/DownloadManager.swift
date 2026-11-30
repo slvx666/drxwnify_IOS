@@ -163,7 +163,7 @@ final class DownloadManager: ObservableObject, @unchecked Sendable {
 
     private func run(_ track: Track) async {
         do {
-            let audio = try await engine.stream(for: track.audioQuery)
+            let audio = try await engine.streamForDownload(track.audioQuery)
             try Task.checkCancellation()
             let ext = audio.stream.mimeType.contains("mpeg") ? "mp3" : (audio.stream.mimeType.contains("flac") ? "flac" : "m4a")
             let name = Self.fileName(track) + "." + ext
