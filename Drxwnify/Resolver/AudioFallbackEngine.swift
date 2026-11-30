@@ -229,7 +229,7 @@ final class AudioFallbackEngine {
         }
         // 2–3. Ручной выбор и свежий автоматический из БД.
         let stored = load(key)
-        if !forceRace, let manual = stored.first(where: { $0.match.confidence >= Self.manualConfidence }),
+        if let manual = stored.first(where: { $0.match.confidence >= Self.manualConfidence }),
            await usable(manual.match, q, excluding: excluding) {
             await state.remember(key, [manual.match])
             return [manual.match]
@@ -324,7 +324,8 @@ final class AudioFallbackEngine {
 
     /// Скачивание заново выбирает лучшую точную версию, а не быстрый вариант, выбранный плеером.
     func streamForDownload(_ q: AudioQuery) async throws -> ResolvedAudio {
-        try await stream(for: q, pickMode: .QUALITY)
+        if manualSelection(q) != nil { return try await stream(for: q) }
+        return try await stream(for: q, pickMode: .QUALITY)
     }
 
     private func stream(for q: AudioQuery, pickMode: SourcePickMode?) async throws -> ResolvedAudio {
