@@ -4,7 +4,7 @@
 
 | Коммиты Android | Файлы/область Android | Файлы/область iOS | Статус |
 |---|---|---|---|
-| `cd39296`, `c179033`, `c220f6d`, `5767aaf` | `YtmCatalog`, основной аккаунт, лайки, вход | `Catalog/YtmCatalog.swift`, `Catalog/MainAccount.swift`, `Library/LikeManager.swift`, `YouTubeLoginScreen` | основной аккаунт, поиск и лайки перенесены; полные browse/explore остаются открытыми |
+| `cd39296`, `c179033`, `c220f6d`, `5767aaf` | `YtmCatalog`, основной аккаунт, лайки, вход | `Catalog/YtmCatalog.swift`, `Catalog/MainAccount.swift`, `Library/LikeManager.swift`, `YouTubeLoginScreen` | основной аккаунт, поиск, лайки, медиатека и сохранение альбомов/подписок перенесены; полные browse/explore остаются открытыми |
 | `e7cf2bf`, `82934af`, `6514683`, `019428a`, `afbffa8`, `d58252d`, `24e5d66` | `SongKey`, `LikedView`, `LocalLikes`, `SpotifyLikeCache`, `SyncUtils` | `Library/LikeManager.swift`, `Catalog/MainAccount.swift`, синхронизация Spotify | перенесено; host-тесты зелёные |
 | `e8693d4`, `9b089a8`, `14a4ff4` | журнал пауз, конец файла, очередь без источника | `Playback/`, `Support/AudioJournal.swift` | перенесено |
 | `58f4875`, `b1e76a4`, `08b181c`, `a485ebe`, `e93cf20`, `b44949b`, `a43286e`, `cd5a566`, `4d288e4` | рекомендации, кубик, радио, вступление | `Home/`, `UI/Player/MiniPlayerView.swift` | основные рекомендации есть; остаток поведения — этап D |

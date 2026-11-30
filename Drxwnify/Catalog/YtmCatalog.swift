@@ -39,7 +39,9 @@ final class YtmCatalog {
     private let cacheLock = NSLock()
     private var artistPages: [String: (at: Date, page: ArtistPage)] = [:]
     private var playlistPages: [String: (at: Date, page: PlaylistPage)] = [:]
+    private var libraryCache: (at: Date, entries: [SpotifyLibraryEntry])?
     static let prefix = YouTubeProvider.catalogPrefix
+    static let likedSongsId = "ytm_liked"
 
     static func isYtm(_ id: String) -> Bool { id.hasPrefix(prefix) }
     static func isVideoId(_ id: String) -> Bool {
@@ -153,10 +155,111 @@ final class YtmCatalog {
             "target": ["videoId": videoId],
         ])
         cacheLock.withLockedValue { playlistPages.removeValue(forKey: Self.entity("LM")) }
+        libraryCache = nil
     }
 
     func playlist(_ id: String) async throws -> SpotifyPlaylist {
-        try await playlistPage(Self.raw(id)).playlist
+        if id == Self.likedSongsId {
+            let count = try await playlistPage("LM").tracks.count
+            return SpotifyPlaylist(id: id, name: L("liked_songs"), totalTracks: count, uri: "ytm:collection")
+        }
+        return try await playlistPage(Self.raw(id)).playlist
+    }
+
+    func library(likedSongsName: String) async throws -> [SpotifyLibraryEntry] {
+        if let cached = libraryCache, Date().timeIntervalSince(cached.at) < 300 { return cached.entries }
+        guard YouTubeAuth.isLoggedIn else { throw SpotifyError(statusCode: 401, message: "YouTube account not linked") }
+        async let playlistsRoot = browse("FEmusic_liked_playlists")
+        async let albumsRoot = browse("FEmusic_liked_albums")
+        async let corporateArtists = browse("FEmusic_library_corporate_artists")
+        let roots = try await [playlistsRoot, albumsRoot, corporateArtists]
+        var entries = [SpotifyLibraryEntry(kind: .likedSongs, id: Self.likedSongsId, uri: "ytm:collection",
+                                           name: likedSongsName, pinned: true,
+                                           totalCount: (try? await playlistPage("LM").tracks.count) ?? 0)]
+        for (index, root) in roots.enumerated() {
+            for item in Self.libraryItems(root) {
+                guard let entity = Self.parseResponsive(item) ?? Self.parseTwoRow(item) else { continue }
+                switch entity {
+                case .playlist(let playlist) where index == 0:
+                    guard playlist.id != Self.entity("LM"), playlist.id != Self.entity("SE") else { continue }
+                    entries.append(SpotifyLibraryEntry(kind: .playlist, id: playlist.id, uri: playlist.uri ?? "", name: playlist.name,
+                                                       creator: playlist.owner?.displayName, imageUrl: playlist.images.first?.url,
+                                                       totalCount: playlist.totalTracks))
+                case .album(let album) where index == 1:
+                    entries.append(SpotifyLibraryEntry(kind: .album, id: album.id, uri: album.uri ?? "", name: album.name,
+                                                       creator: album.artists.map(\.name).joined(separator: ", "),
+                                                       imageUrl: album.images.first?.url, albumType: album.albumType,
+                                                       year: album.releaseDate.flatMap { Int($0.prefix(4)) }))
+                case .artist(let artist) where index == 2:
+                    entries.append(SpotifyLibraryEntry(kind: .artist, id: artist.id, uri: artist.uri ?? "", name: artist.name,
+                                                       imageUrl: artist.images.first?.url))
+                default: continue
+                }
+            }
+        }
+        if entries.filter({ $0.kind == .artist }).isEmpty {
+            let root = try await browse("FEmusic_library_corpus_artists")
+            for item in Self.libraryItems(root) {
+                guard case .artist(let artist)? = Self.parseResponsive(item) ?? Self.parseTwoRow(item) else { continue }
+                entries.append(SpotifyLibraryEntry(kind: .artist, id: artist.id, uri: artist.uri ?? "", name: artist.name,
+                                                   imageUrl: artist.images.first?.url))
+            }
+        }
+        libraryCache = (Date(), entries)
+        return entries
+    }
+
+    func isAlbumSaved(_ id: String) async throws -> Bool {
+        try await library(likedSongsName: L("liked_songs")).contains { $0.kind == .album && $0.id == id }
+    }
+
+    func setAlbumSaved(_ id: String, saved: Bool) async throws {
+        let playlistId = try await albumPlaylistId(id)
+        try await setPlaylistSavedRaw(playlistId, saved: saved)
+    }
+
+    func isPlaylistSaved(_ id: String) async throws -> Bool {
+        try await library(likedSongsName: L("liked_songs")).contains { $0.kind == .playlist && $0.id == id }
+    }
+
+    func setPlaylistSaved(_ id: String, saved: Bool) async throws {
+        try await setPlaylistSavedRaw(Self.raw(id), saved: saved)
+    }
+
+    private func setPlaylistSavedRaw(_ rawId: String, saved: Bool) async throws {
+        guard YouTubeAuth.isLoggedIn else { throw SpotifyError(statusCode: 401, message: "YouTube account not linked") }
+        _ = try await post(saved ? "like/like" : "like/removelike", body: [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": Self.remixVersion, "hl": "en", "gl": "US"]],
+            "target": ["playlistId": rawId],
+        ])
+        libraryCache = nil
+    }
+
+    private func albumPlaylistId(_ id: String) async throws -> String {
+        let root = try await browse(Self.raw(id))
+        guard let value = root.obj("microformat")?.obj("microformatDataRenderer")?.str("urlCanonical")?.substringAfterLast("="),
+              !value.isEmpty else { throw SpotifyError(statusCode: 404, message: "YouTube album playlist not found") }
+        return value
+    }
+
+    func isFollowingArtist(_ id: String) async throws -> Bool {
+        if try await library(likedSongsName: L("liked_songs")).contains(where: { $0.kind == .artist && $0.id == id }) { return true }
+        let root = try await browse(Self.raw(id))
+        let header = root.obj("header")
+        let immersive = header?.obj("musicImmersiveHeaderRenderer")?.obj("subscriptionButton")?.obj("subscribeButtonRenderer")
+        let visual = header?.obj("musicVisualHeaderRenderer")?.obj("subscriptionButton")?.obj("subscribeButtonRenderer")
+        return immersive?.bool("subscribed") ?? visual?.bool("subscribed") ?? false
+    }
+
+    func setFollowingArtist(_ id: String, follow: Bool) async throws {
+        guard YouTubeAuth.isLoggedIn else { throw SpotifyError(statusCode: 401, message: "YouTube account not linked") }
+        _ = try await post(follow ? "subscription/subscribe" : "subscription/unsubscribe", body: [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": Self.remixVersion, "hl": "en", "gl": "US"]],
+            "channelIds": [Self.raw(id)],
+            "params": "EgIIAhgA",
+        ])
+        libraryCache = nil
+        cacheLock.withLockedValue { artistPages.removeValue(forKey: id) }
     }
 
     func playlistTracks(_ id: String, limit: Int, offset: Int) async throws -> SpotifyPaging<SpotifyPlaylistTrack> {
@@ -401,6 +504,24 @@ final class YtmCatalog {
                      artists: song.artists.map { SpotifySimpleArtist(name: $0) },
                      album: song.thumbnail.map { SpotifySimpleAlbum(images: [SpotifyImage(url: $0)]) },
                      durationMs: (song.durationSec ?? 0) * 1000, uri: "ytm:track:\(song.videoId)")
+    }
+
+    static func libraryItems(_ root: JSONObject) -> [JSONObject] {
+        let single = singleColumnSections(root)
+        if !single.isEmpty {
+            return single.flatMap { section in
+                section.obj("musicShelfRenderer")?.objects("contents")
+                    ?? section.obj("gridRenderer")?.objects("items")
+                    ?? section.obj("itemSectionRenderer")?.objects("contents") ?? []
+            }
+        }
+        let two = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.objects("tabs").first?
+            .obj("tabRenderer")?.obj("content")?.obj("sectionListRenderer")?.objects("contents") ?? []
+        return two.flatMap { section in
+            section.obj("musicShelfRenderer")?.objects("contents")
+                ?? section.obj("gridRenderer")?.objects("items")
+                ?? section.obj("itemSectionRenderer")?.objects("contents") ?? []
+        }
     }
 
     private static func singleColumnSections(_ root: JSONObject) -> [JSONObject] {

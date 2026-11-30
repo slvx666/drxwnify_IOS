@@ -37,7 +37,7 @@ final class SpotifyAPI {
         case .SPOTIFY:
             return try await spotifyLibraryAll(filter: nil, folderUri: nil)
         case .YOUTUBE:
-            return []
+            return try await ytmCatalog.library(likedSongsName: L("liked_songs"))
         }
     }
 
@@ -794,7 +794,7 @@ final class SpotifyAPI {
     }
 
     func setFollowingArtist(_ artistId: String, follow: Bool) async throws {
-        if YtmCatalog.isYtm(artistId) { return }
+        if YtmCatalog.isYtm(artistId) { return try await ytmCatalog.setFollowingArtist(artistId, follow: follow) }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.setLiked("artist", id: artistId, liked: follow) }
         if VkIds.isVk(artistId) { return }
         try await restWrite(follow ? "PUT" : "DELETE", "me/following?type=artist&ids=\(artistId)")
@@ -802,7 +802,7 @@ final class SpotifyAPI {
     }
 
     func isFollowingArtist(_ artistId: String) async throws -> Bool {
-        if YtmCatalog.isYtm(artistId) { return false }
+        if YtmCatalog.isYtm(artistId) { return try await ytmCatalog.isFollowingArtist(artistId) }
         if YandexIds.isYandex(artistId), let y = yandex { return try await y.isArtistLiked(artistId) }
         if VkIds.isVk(artistId) { return false }
         if await inLibrary(artistId) { return true }
@@ -811,7 +811,7 @@ final class SpotifyAPI {
     }
 
     func setAlbumSaved(_ albumId: String, saved: Bool) async throws {
-        if YtmCatalog.isYtm(albumId) { return }
+        if YtmCatalog.isYtm(albumId) { return try await ytmCatalog.setAlbumSaved(albumId, saved: saved) }
         if YandexIds.isYandex(albumId), let y = yandex { return try await y.setLiked("album", id: albumId, liked: saved) }
         if VkIds.isVk(albumId), let v = vkCatalog { return try await v.setAlbumSaved(albumId, saved: saved) }
         try await restWrite(saved ? "PUT" : "DELETE", "me/albums?ids=\(albumId)")
@@ -819,7 +819,7 @@ final class SpotifyAPI {
     }
 
     func isAlbumSaved(_ albumId: String) async throws -> Bool {
-        if YtmCatalog.isYtm(albumId) { return false }
+        if YtmCatalog.isYtm(albumId) { return try await ytmCatalog.isAlbumSaved(albumId) }
         if YandexIds.isYandex(albumId), let y = yandex { return try await y.isAlbumLiked(albumId) }
         if VkIds.isVk(albumId), let v = vkCatalog { return try await v.isAlbumSaved(albumId) }
         if await inLibrary(albumId) { return true }

@@ -86,4 +86,13 @@ func testYouTubeCatalog() {
     expect(videosOnly.tracks.count == 1 && videosOnly.albums.isEmpty, "видео используют тот же прямой источник воспроизведения")
     let playlistsOnly = YtmCatalog.parseSearch(ytSearchRoot([song, album, artist, playlist]), filter: .playlists)
     expect(playlistsOnly.playlists.count == 1 && playlistsOnly.tracks.isEmpty, "фильтр плейлистов оставляет только плейлисты")
+
+    let libraryRoot: JSONObject = ["contents": ["singleColumnBrowseResultsRenderer": ["tabs": [[
+        "tabRenderer": ["content": ["sectionListRenderer": ["contents": [
+            ["musicShelfRenderer": ["contents": [album, artist]]],
+            ["gridRenderer": ["items": [playlist]]],
+        ]]]],
+    ]]]]]
+    let libraryItems = YtmCatalog.libraryItems(libraryRoot)
+    expect(libraryItems.count == 3, "медиатека читает shelf и grid без потери сущностей")
 }
