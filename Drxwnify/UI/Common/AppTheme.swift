@@ -4,7 +4,7 @@ import UIKit
 /// Темы приложения (THEME-003, `ui/theme/AppThemes.kt`, настройка `appThemePreset`): тёмные палитры Android —
 /// цвет акцента, фон, поверхности и текст; Gruvbox и Linux — моноширинный шрифт. Стандартная — системная.
 enum AppTheme: String, CaseIterable, Identifiable {
-    case standard = "STANDARD", gruvbox = "GRUVBOX", linux = "LINUX", sakura = "SAKURA", synthwave = "SYNTHWAVE", catppuccin = "CATPPUCCIN"
+    case standard = "STANDARD", gruvbox = "GRUVBOX", linux = "LINUX", sakura = "SAKURA", synthwave = "SYNTHWAVE", catppuccin = "CATPPUCCIN", monochrome = "MONOCHROME"
 
     var id: String { rawValue }
 
@@ -28,6 +28,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
         case .sakura: return Palette(accent: 0xF4A7BB, background: 0x1C171F, surface: 0x3A2E38, text: 0xF2E4EA, secondaryText: 0xD6C1CB)
         case .synthwave: return Palette(accent: 0xFF4FA8, background: 0x1A1033, surface: 0x34265A, text: 0xF3E8FF, secondaryText: 0xCBB8EE)
         case .catppuccin: return Palette(accent: 0xCBA6F7, background: 0x1E1E2E, surface: 0x313244, text: 0xCDD6F4, secondaryText: 0xBAC2DE)
+        case .monochrome: return Palette(accent: 0xFFFFFF, background: 0x0A0A0A, surface: 0x1F1F1F, text: 0xF2F2F2, secondaryText: 0xA8A8A8)
         }
     }
 
@@ -178,6 +179,7 @@ enum LibraryAccent {
         case (.linux, .YANDEX): hex = 0xFCE94F
         case (.linux, .VK): hex = 0x729FCF
         case (.linux, .YOUTUBE): hex = 0xEF2929
+        case (.monochrome, _): hex = 0xFFFFFF
         }
         return Color(UIColor(hex: hex))
     }
