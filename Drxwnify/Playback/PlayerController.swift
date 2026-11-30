@@ -157,6 +157,7 @@ final class PlayerController: NSObject, ObservableObject {
     private var radio: RadioSource?
     private var extending = false
     private var radioRounds = 0
+    private var pendingRadioContinuation = false
 
     /// Заменяет очередь и начинает с `startIndex` (или со случайного трека при `shuffled`).
     /// Один трек без контекста продолжается радио, как `SpotifyQueue` на Android.
@@ -166,6 +167,7 @@ final class PlayerController: NSObject, ObservableObject {
         queueTitle = title
         RecommendedTracks.shared.clear()
         radioRounds = 0
+        pendingRadioContinuation = false
         extending = false
         switch origin ?? (tracks.count == 1 && !SourceSearch.isSourceTrack(tracks[0].id) ? .album : .list) {
         case .list: radio = nil
@@ -269,6 +271,7 @@ final class PlayerController: NSObject, ObservableObject {
         queue = []
         shuffleOrder = []
         radio = nil
+        pendingRadioContinuation = false
         currentIndex = nil
         queueTitle = nil
         isPlaying = false
@@ -310,9 +313,26 @@ final class PlayerController: NSObject, ObservableObject {
                 let fresh = more.filter { t in
                     !have.contains(t.id) && !BlockedTracks.shared.isBlocked(t) && seenKeys.insert(RecentlyPlayed.keyOf(t)).inserted
                 }
-                guard !fresh.isEmpty else { return }
+                guard !fresh.isEmpty else {
+                    if self.pendingRadioContinuation {
+                        Task { [weak self] in
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            guard !Task.isCancelled else { return }
+                            await MainActor.run { [weak self] in
+                                guard let self = self, self.pendingRadioContinuation else { return }
+                                self.extendIfNeeded()
+                            }
+                        }
+                    }
+                    return
+                }
                 RecommendedTracks.shared.mark(fresh)
-                self.insert(fresh, at: self.queue.count, afterCurrentInShuffle: false)
+                let insertionIndex = self.queue.count
+                self.insert(fresh, at: insertionIndex, afterCurrentInShuffle: false)
+                if self.pendingRadioContinuation {
+                    self.pendingRadioContinuation = false
+                    self.load(insertionIndex, autoplay: true)
+                }
             }
         }
     }
@@ -388,6 +408,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     func pause(reason: String = "pause pressed (app, notification or headset)") {
         wantsPlay = false
+        pendingRadioContinuation = false
         AudioDiagnostics.shared.log("PAUSE", "'\(current?.title ?? "?")' at \(Int(position))s — \(reason)")
         player.pause()
         if currentItem == nil {
@@ -456,6 +477,7 @@ final class PlayerController: NSObject, ObservableObject {
         loadTask?.cancel()
         let track = queue[index]
         currentIndex = index
+        pendingRadioContinuation = false
         position = startAt
         duration = Double(track.durationMs) / 1000
         errorText = nil
@@ -924,6 +946,12 @@ final class PlayerController: NSObject, ObservableObject {
             }
             if let n = self.nextIndex(auto: true) {
                 self.load(n, autoplay: true)
+            } else if self.radio != nil {
+                self.recordHistoryIfNeeded()
+                self.pendingRadioContinuation = true
+                self.wantsPlay = true
+                self.isLoading = true
+                self.extendIfNeeded()
             } else {
                 self.recordHistoryIfNeeded()
                 self.wantsPlay = false
