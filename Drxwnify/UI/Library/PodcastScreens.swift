@@ -31,7 +31,7 @@ struct OnlinePodcastScreen: View {
                         }
                         Text(page.podcast.episodeCountText ?? LPlural("n_episode", page.episodes.count))
                             .font(.subheadline).foregroundColor(.secondary)
-                        HStack(spacing: 12) {
+                        VStack(spacing: 10) {
                             Button(action: toggleSaved) {
                                 Label(store.isSaved(page.podcast.id) ? L("remove_from_library") : L("add_to_library"),
                                       systemImage: store.isSaved(page.podcast.id) ? "checkmark" : "plus")

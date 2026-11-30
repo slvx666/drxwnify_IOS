@@ -87,6 +87,11 @@ func testYouTubeCatalog() {
     let playlistsOnly = YtmCatalog.parseSearch(ytSearchRoot([song, album, artist, playlist]), filter: .playlists)
     expect(playlistsOnly.playlists.count == 1 && playlistsOnly.tracks.isEmpty, "фильтр плейлистов оставляет только плейлисты")
 
+    expect(YouTubeProvider.directVideoId("ytm_abcdefgh123") == "abcdefgh123" &&
+           YouTubeProvider.directVideoId("abcdefgh123") == "abcdefgh123" &&
+           YouTubeProvider.directVideoId("spotify:abcdefgh123") == nil,
+           "resolver принимает прямой videoId каталога с префиксом и без")
+
     let podcast = ytItem(title: "Test Show", secondary: [ytRun("Podcast"), ytRun("•"), ytRun("Host")],
                          browse: ytBrowse("MPSPPL123", "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"))
     let podcastsOnly = YtmCatalog.parseSearch(ytSearchRoot([song, podcast]), filter: .podcasts)

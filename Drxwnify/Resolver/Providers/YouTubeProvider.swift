@@ -205,9 +205,14 @@ final class YouTubeProvider: AudioProvider {
     /// Трек, найденный поиском по YouTube Music: его каталожный id — `ytm_<videoId>`, звук берётся из этого же ролика.
     static let catalogPrefix = "ytm_"
 
+    static func directVideoId(_ catalogId: String?) -> String? {
+        guard let catalogId else { return nil }
+        if catalogId.hasPrefix(catalogPrefix) { return String(catalogId.dropFirst(catalogPrefix.count)) }
+        return YtmCatalog.isVideoId(catalogId) ? catalogId : nil
+    }
+
     func search(_ q: AudioQuery) async throws -> ProviderMatch? {
-        if let cid = q.catalogId, cid.hasPrefix(Self.catalogPrefix) {
-            let videoId = String(cid.dropFirst(Self.catalogPrefix.count))
+        if let videoId = Self.directVideoId(q.catalogId) {
             if let ready = try await stream(videoId: videoId) {
                 await cache.put(videoId, ready)
                 return ProviderMatch(provider: id, trackId: videoId, title: q.title, artist: q.artists.joined(separator: ", "),
