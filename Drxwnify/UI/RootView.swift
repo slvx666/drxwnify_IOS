@@ -76,8 +76,12 @@ struct RootView: View {
             }
             .background(EmptyView().sheet(item: $env.linkTarget) { target in
                 AdaptiveNavigation {
-                    LinkTargetScreen(target: target, onClose: { env.linkTarget = nil })
-                        .navigationBarItems(leading: Button(L("close")) { env.linkTarget = nil })
+                    if target.kind == .artist {
+                        LinkTargetScreen(target: target, onClose: { env.linkTarget = nil })
+                    } else {
+                        LinkTargetScreen(target: target, onClose: { env.linkTarget = nil })
+                            .navigationBarItems(leading: Button(L("close")) { env.linkTarget = nil })
+                    }
                 }
                 .environmentObject(env)
                 .environmentObject(player)
@@ -341,7 +345,6 @@ private struct BarsOnSwipe: UIViewControllerRepresentable {
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             navigationController?.hidesBarsOnSwipe = false
-            navigationController?.setNavigationBarHidden(false, animated: true)
         }
     }
     func makeUIViewController(context: Context) -> Controller {

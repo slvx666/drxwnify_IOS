@@ -309,64 +309,83 @@ struct SpotifyArtistScreen: View {
     @State private var radioBusy = false
     @State private var shuffleBusy = false
     @State private var bioExpanded = false
+    @State private var showDiscography = false
 
     private var settings: TypedStore { env.prefs.settings }
 
     var body: some View {
-        List {
-            if let page = loader.value {
-                ArtistHero(imageUrl: page.artist.images.best(minWidth: 600), title: page.artist.name)
-                GenreChips(artist: page.artist.name)
-                actions(page)
-                stats(page)
-                if !page.top.isEmpty {
-                    HStack {
-                        sectionTitle(L("artist_top_tracks"))
-                        Spacer()
-                        NavigationLink(destination: ArtistDiscographyScreen(artistId: page.artist.id, name: page.artist.name)) {
-                            Text(L("show_more")).font(.subheadline)
+        ZStack(alignment: .top) {
+            List {
+                if let page = loader.value {
+                    ArtistHero(imageUrl: page.artist.images.best(minWidth: 600), title: page.artist.name)
+                    GenreChips(artist: page.artist.name)
+                    actions(page)
+                    stats(page)
+                    if !page.top.isEmpty {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(L("artist_top_tracks"))
+                                .font(.title3.weight(.bold))
+                                .foregroundColor(.accentColor)
+                            Spacer()
+                            Button {
+                                showDiscography = true
+                            } label: {
+                                Text(L("show_more"))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                        .padding(.top, 14)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorHiddenCompat()
+                        let shown = Array(page.top.prefix(10))
+                        ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
+                            SpotifyTrackRow(track: t, context: shown, index: i, queueTitle: page.artist.name,
+                                            origin: .artist(page.artist.id, shuffleAll: false))
                         }
                     }
-                    let shown = Array(page.top.prefix(10))
-                    ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
-                        SpotifyTrackRow(track: t, context: shown, index: i, queueTitle: page.artist.name,
-                                        origin: .artist(page.artist.id, shuffleAll: false))
+                    albumShelf(L("albums"), page.discography.albums)
+                    albumShelf(L("singles_and_eps"), page.discography.singles)
+                    albumShelf(L("ios_compilations"), page.discography.compilations)
+                    if !page.appearsOn.isEmpty {
+                        sectionTitle(L("artist_appears_on"))
+                        SpotifyShelf(items: page.appearsOn,
+                                     imageUrl: { $0.images.best(minWidth: 250) },
+                                     title: { $0.name },
+                                     subtitle: { $0.artistNames }) { SpotifyAlbumScreen(albumId: $0.id, name: $0.name) }
+                    }
+                    if !page.related.isEmpty {
+                        sectionTitle(L("similar_artists"))
+                        SpotifyShelf(items: page.related,
+                                     imageUrl: { $0.images.best(minWidth: 250) },
+                                     title: { $0.name },
+                                     subtitle: { _ in nil },
+                                     circle: true) { SpotifyArtistScreen(artistId: $0.id, name: $0.name) }
                     }
                 }
-                albumShelf(L("albums"), page.discography.albums)
-                albumShelf(L("singles_and_eps"), page.discography.singles)
-                albumShelf(L("ios_compilations"), page.discography.compilations)
-                if !page.appearsOn.isEmpty {
-                    sectionTitle(L("artist_appears_on"))
-                    SpotifyShelf(items: page.appearsOn,
-                                 imageUrl: { $0.images.best(minWidth: 250) },
-                                 title: { $0.name },
-                                 subtitle: { $0.artistNames }) { SpotifyAlbumScreen(albumId: $0.id, name: $0.name) }
+                if case .failed(let message) = loader.state {
+                    LoadStatusRow(isLoading: false, error: message, retry: { load(force: true) })
+                } else if loader.isLoading {
+                    LoadStatusRow(isLoading: true, error: nil, retry: {})
                 }
-                if !page.related.isEmpty {
-                    sectionTitle(L("similar_artists"))
-                    SpotifyShelf(items: page.related,
-                                 imageUrl: { $0.images.best(minWidth: 250) },
-                                 title: { $0.name },
-                                 subtitle: { _ in nil },
-                                 circle: true) { SpotifyArtistScreen(artistId: $0.id, name: $0.name) }
-                }
+                Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
             }
-            if case .failed(let message) = loader.state {
-                LoadStatusRow(isLoading: false, error: message, retry: { load(force: true) })
-            } else if loader.isLoading {
-                LoadStatusRow(isLoading: true, error: nil, retry: {})
-            }
-            Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
+            .listStyle(PlainListStyle())
+            .environment(\.defaultMinListRowHeight, 0)
+            // Фото с самого верха экрана (как на Android): системная шапка спрятана, свои кнопки поверх.
+            .ignoresSafeArea(edges: .top)
+
+            heroButtons
         }
-        .listStyle(PlainListStyle())
-        .environment(\.defaultMinListRowHeight, 0)
-        // Фото с самого верха экрана (как на Android): системная шапка спрятана, свои кнопки поверх.
-        .ignoresSafeArea(edges: .top)
+        .background(
+            NavigationLink(
+                destination: ArtistDiscographyScreen(artistId: artistId, name: loader.value?.artist.name ?? name),
+                isActive: $showDiscography
+            ) { EmptyView() }
+        )
         .background(AppTheme.rowBackground.ignoresSafeArea())
-        .navigationBarTitle("", displayMode: .inline)
-        .navigationBarHidden(true)
-        .overlay(heroButtons, alignment: .top)
+        .modifier(HideNavigationBarModifier())
         .onAppear {
             load(force: loader.value != nil)
             readFollowing()
@@ -613,6 +632,21 @@ struct ArtistHero: View {
 extension View {
     func listRowSeparatorHiddenCompat() -> some View {
         listRowSeparator(.hidden)
+    }
+}
+
+private struct HideNavigationBarModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarBackButtonHidden(true)
+        } else {
+            content
+                .navigationBarTitle("", displayMode: .inline)
+                .navigationBarHidden(true)
+                .navigationBarBackButtonHidden(true)
+        }
     }
 }
 
