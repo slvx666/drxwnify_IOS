@@ -97,7 +97,7 @@ final class AppEnvironment: ObservableObject {
                 return ResolvedAudio(
                     match: ProviderMatch(provider: provider, trackId: "local", title: track.title, artist: track.artistNames,
                                          durationMs: track.durationMs, confidence: 1, thumbnailUrl: nil, qualityKbps: item.bitrate / 1000),
-                    stream: AudioStream(url: url, mimeType: "", codecs: item.codecs, bitrate: item.bitrate, expiresAt: .distantFuture),
+                    stream: AudioStream(url: url, mimeType: TransportAudio.mimeType(forExtension: url.pathExtension), codecs: item.codecs, bitrate: item.bitrate, expiresAt: .distantFuture),
                     isLocal: true)
             }
             if let path = lib.localFilePath(for: track.id), FileManager.default.fileExists(atPath: path) {

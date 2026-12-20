@@ -11,45 +11,79 @@ enum HlsStreamBridge {
         return dir
     }()
 
-    private static func cacheFileURL(for url: URL, isMp3: Bool) -> URL {
+    private static let cacheExtensions = ["m4a", "mp3", "aac"]
+
+    private static func cacheHash(for url: URL) -> String {
         let digest = Insecure.SHA1.hash(data: Data(url.absoluteString.utf8))
-        let hash = digest.map { String(format: "%02x", $0) }.joined()
-        let ext = isMp3 ? "mp3" : "m4a"
-        return cacheDir.appendingPathComponent("\(hash).\(ext)")
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func cacheFileURL(hash: String, ext: String) -> URL {
+        cacheDir.appendingPathComponent("\(hash).\(ext)")
+    }
+
+    private static func existingValidCache(hash: String) -> (url: URL, ext: String)? {
+        for ext in cacheExtensions {
+            let candidate = cacheFileURL(hash: hash, ext: ext)
+            guard FileManager.default.fileExists(atPath: candidate.path),
+                  let attr = try? FileManager.default.attributesOfItem(atPath: candidate.path),
+                  let size = (attr[.size] as? NSNumber)?.intValue, size > 10000 else { continue }
+            if TransportAudio.isTransportStreamFile(candidate) {
+                do {
+                    let normalized = try TransportAudio.normalizeFile(at: candidate)
+                    let finalURL = cacheFileURL(hash: hash, ext: normalized.fileExtension)
+                    if finalURL != candidate {
+                        try? FileManager.default.removeItem(at: finalURL)
+                        try FileManager.default.moveItem(at: candidate, to: finalURL)
+                    }
+                    return (finalURL, normalized.fileExtension)
+                } catch {
+                    try? FileManager.default.removeItem(at: candidate)
+                    continue
+                }
+            }
+            if let data = try? Data(contentsOf: candidate, options: .mappedIfSafe) {
+                guard let detected = TransportAudio.detectExtension(data) else {
+                    try? FileManager.default.removeItem(at: candidate)
+                    continue
+                }
+                return (candidate, detected)
+            }
+        }
+        return nil
     }
 
     /// Превращает удалённый HLS поток в локальный прогрессивный файл для плеера.
     static func prepare(stream: AudioStream) async -> AudioStream {
         guard stream.isHLS || Equalizer.isHls(stream.url) else { return stream }
 
-        let isMp3 = stream.mimeType.contains("mpeg") || stream.url.absoluteString.contains(".mp3")
-        let target = cacheFileURL(for: stream.url, isMp3: isMp3)
-
-        // Если файл уже скачан и не пустой — сразу отдаём локальный URL
-        if FileManager.default.fileExists(atPath: target.path),
-           let attr = try? FileManager.default.attributesOfItem(atPath: target.path),
-           let size = (attr[.size] as? NSNumber)?.intValue, size > 10000 {
+        let hash = cacheHash(for: stream.url)
+        if let cached = existingValidCache(hash: hash) {
             var localStream = stream
-            localStream.url = target
+            localStream.url = cached.url
+            localStream.mimeType = TransportAudio.mimeType(forExtension: cached.ext)
             localStream.isHLS = false
             return localStream
         }
 
-        // Скачиваем и склеиваем сегменты
-        let temp = target.deletingPathExtension().appendingPathExtension("part")
+        // Скачиваем, склеиваем сегменты и при необходимости извлекаем аудио из MPEG-TS.
+        let temp = cacheFileURL(hash: hash, ext: "part")
         try? FileManager.default.removeItem(at: temp)
 
         do {
-            let bytes = try await HLSDownloader.download(stream.url, headers: stream.headers, to: temp) { _ in }
-            if bytes > 1000 {
+            let result = try await HLSDownloader.downloadAudio(stream.url, headers: stream.headers, to: temp) { _ in }
+            if result.bytes > 1000 {
+                let target = cacheFileURL(hash: hash, ext: result.fileExtension)
                 try? FileManager.default.removeItem(at: target)
                 try FileManager.default.moveItem(at: temp, to: target)
                 var localStream = stream
                 localStream.url = target
+                localStream.mimeType = TransportAudio.mimeType(forExtension: result.fileExtension)
                 localStream.isHLS = false
-                AudioDiagnostics.shared.log("HLS", "HLS stream bridged to local file (\(bytes / 1024) KB)")
+                AudioDiagnostics.shared.log("HLS", "HLS stream bridged to local \(result.fileExtension) (\(result.bytes / 1024) KB)")
                 return localStream
             }
+            try? FileManager.default.removeItem(at: temp)
         } catch {
             try? FileManager.default.removeItem(at: temp)
             AudioDiagnostics.shared.log("HLS_WARN", "Failed to bridge HLS: \(error.localizedDescription); falling back to remote")

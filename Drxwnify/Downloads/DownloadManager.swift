@@ -70,7 +70,30 @@ final class DownloadManager: ObservableObject, @unchecked Sendable {
         if let data = try? Data(contentsOf: Self.indexURL), let saved = try? JSONDecoder().decode([String: Item].self, from: data) {
             // Файл могли удалить снаружи — такие записи отбрасываются.
             items = saved.filter { FileManager.default.fileExists(atPath: Self.folder.appendingPathComponent($0.value.file).path) }
-            for id in items.keys { states[id] = .done }
+            var repaired = false
+            for (id, var item) in items {
+                let url = Self.folder.appendingPathComponent(item.file)
+                if TransportAudio.isTransportStreamFile(url) {
+                    do {
+                        let normalized = try TransportAudio.normalizeFile(at: url)
+                        let currentExt = url.pathExtension.lowercased()
+                        if normalized.fileExtension != currentExt {
+                            let renamed = url.deletingPathExtension().appendingPathExtension(normalized.fileExtension)
+                            try? FileManager.default.removeItem(at: renamed)
+                            try FileManager.default.moveItem(at: url, to: renamed)
+                            item.file = renamed.lastPathComponent
+                        }
+                        item.bytes = normalized.bytes
+                        items[id] = item
+                        repaired = true
+                        AudioDiagnostics.shared.log("DOWNLOAD_REPAIR", "Demuxed legacy MPEG-TS download: \(item.file) (\(normalized.bytes / 1024) KB)")
+                    } catch {
+                        AudioDiagnostics.shared.log("DOWNLOAD_REPAIR_ERR", "Failed to demux \(item.file): \(error.localizedDescription)")
+                    }
+                }
+                states[id] = .done
+            }
+            if repaired { saveIndex() }
         }
     }
 
@@ -165,23 +188,35 @@ final class DownloadManager: ObservableObject, @unchecked Sendable {
         do {
             let audio = try await engine.streamForDownload(track.audioQuery)
             try Task.checkCancellation()
-            let ext = audio.stream.mimeType.contains("mpeg") ? "mp3" : (audio.stream.mimeType.contains("flac") ? "flac" : "m4a")
-            let name = Self.fileName(track) + "." + ext
-            let target = Self.folder.appendingPathComponent(name)
-            let temp = Self.folder.appendingPathComponent(name + ".part")
+            let initialExt = TransportAudio.preferredExtension(mimeType: audio.stream.mimeType, url: audio.stream.url)
+            let baseName = Self.fileName(track)
+            let temp = Self.folder.appendingPathComponent(baseName + "." + initialExt + ".part")
             try? FileManager.default.removeItem(at: temp)
             let id = track.id
             let bytes: Int
+            let finalExt: String
             if audio.stream.isHLS {
-                bytes = try await HLSDownloader.download(audio.stream.url, headers: audio.stream.headers, to: temp) { [weak self] p in
+                let result = try await HLSDownloader.downloadAudio(audio.stream.url, headers: audio.stream.headers, to: temp) { [weak self] p in
                     DispatchQueue.main.async { if self?.running[id] != nil { self?.states[id] = .downloading(p) } }
                 }
+                bytes = result.bytes
+                finalExt = result.fileExtension
             } else {
-                bytes = try await FileDownloader.download(audio.stream.url, headers: audio.stream.headers, to: temp) { [weak self] p in
+                var downloaded = try await FileDownloader.download(audio.stream.url, headers: audio.stream.headers, to: temp) { [weak self] p in
                     DispatchQueue.main.async { if self?.running[id] != nil { self?.states[id] = .downloading(p) } }
                 }
+                var detectedExt = initialExt
+                if TransportAudio.isTransportStreamFile(temp) {
+                    let normalized = try TransportAudio.normalizeFile(at: temp)
+                    downloaded = normalized.bytes
+                    detectedExt = normalized.fileExtension
+                }
+                bytes = downloaded
+                finalExt = detectedExt
             }
             try Task.checkCancellation()
+            let name = baseName + "." + finalExt
+            let target = Self.folder.appendingPathComponent(name)
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: temp, to: target)
             let seconds = max(1, track.durationMs / 1000)
@@ -356,6 +391,10 @@ enum HLSDownloader {
     }
 
     static func download(_ playlist: URL, headers: [String: String], to target: URL, progress: @escaping (Double) -> Void) async throws -> Int {
+        try await downloadAudio(playlist, headers: headers, to: target, progress: progress).bytes
+    }
+
+    static func downloadAudio(_ playlist: URL, headers: [String: String], to target: URL, progress: @escaping (Double) -> Void) async throws -> (bytes: Int, fileExtension: String) {
         var text = try await fetchText(playlist, headers)
         var base = playlist
         // Мастер-плейлист: берём первый вариант.
@@ -380,18 +419,22 @@ enum HLSDownloader {
         }
         guard !urls.isEmpty else { throw Failure(message: "HLS: empty playlist") }
         FileManager.default.createFile(atPath: target.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: target)
-        defer { try? handle.close() }
-        var total = 0
-        for (i, u) in urls.enumerated() {
+        do {
+            let handle = try FileHandle(forWritingTo: target)
+            for (i, u) in urls.enumerated() {
+                try Task.checkCancellation()
+                let r = try await HTTP.get(u, headers: headers, timeout: 30)
+                guard r.isSuccess else { throw Failure(message: "HLS: segment HTTP \(r.status)") }
+                handle.write(r.data)
+                progress(Double(i + 1) / Double(urls.count))
+            }
+            try handle.close()
             try Task.checkCancellation()
-            let r = try await HTTP.get(u, headers: headers, timeout: 30)
-            guard r.isSuccess else { throw Failure(message: "HLS: segment HTTP \(r.status)") }
-            handle.write(r.data)
-            total += r.data.count
-            progress(Double(i + 1) / Double(urls.count))
+            return try TransportAudio.normalizeFile(at: target)
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
         }
-        return total
     }
 
     private static func fetchText(_ url: URL, _ headers: [String: String]) async throws -> String {

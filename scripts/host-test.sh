@@ -20,6 +20,7 @@ SOURCES=(
   Drxwnify/Support/Localization.swift
   Drxwnify/Support/Lock.swift
   Drxwnify/Downloads/ID3TagWriter.swift
+  Drxwnify/Downloads/TransportAudio.swift
   Drxwnify/Home/ConcertAlertRules.swift
   Drxwnify/Home/HomeFeedRules.swift
   Drxwnify/Library/CsvImport.swift
