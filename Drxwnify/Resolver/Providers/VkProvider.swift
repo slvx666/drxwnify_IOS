@@ -147,14 +147,6 @@ final class VkProvider: AudioProvider {
         }
     }
 
-    private static let m3u8ToMp3 = try! NSRegularExpression(pattern: "/[0-9a-f]+(/audios)?/([0-9a-f]+)/index\\.m3u8")
-
-    /// VK отдаёт HLS почти для всех треков; тот же файл лежит рядом обычным MP3.
-    static func toMp3Url(_ url: String) -> String {
-        guard url.contains("index.m3u8") else { return url }
-        return m3u8ToMp3.stringByReplacingMatches(in: url, range: NSRange(url.startIndex..., in: url), withTemplate: "$1/$2.mp3")
-    }
-
     private func parse(_ o: JSONObject) -> Audio? {
         guard let id = o.int("id"), id != 0, let owner = o.int("owner_id"), owner != 0 else { return nil }
         let accessKey = o.str("access_key").flatMap { $0.isEmpty ? nil : $0 }
@@ -181,7 +173,7 @@ final class VkProvider: AudioProvider {
         return Audio(fullId: (["\(owner)_\(id)"] + (accessKey.map { [$0] } ?? [])).joined(separator: "_"),
                      title: title, artist: main.isEmpty ? (o.str("artist") ?? "") : main.joined(separator: ", "),
                      durationSec: o.int("duration") ?? 0,
-                     url: o.str("url").flatMap { $0.isEmpty ? nil : Self.toMp3Url($0) },
+                     url: o.str("url").flatMap { $0.isEmpty ? nil : $0 },
                      thumb: (thumb?.isEmpty == false) ? thumb : nil,
                      artistRefs: refs, album: album, addedAt: o.int("date") ?? 0)
     }
@@ -254,21 +246,33 @@ final class VkProvider: AudioProvider {
         }
         guard let s = url, let u = URL(string: s) else { return nil }
         // Проверяем сам адрес: удалённая загрузка отвечает 404, недоступный сервер — ошибкой.
+        // Preserve the advertised playlist instead of guessing a sibling MP3.
+        if u.pathExtension.lowercased() == "m3u8" {
+            let headers = ["User-Agent": Self.clientUserAgent]
+            let response = try await HTTP.get(u, headers: headers, timeout: 6)
+            guard response.isSuccess, PlaybackRecoveryRules.isAudioPlaylist(response.data) else {
+                await state.forget(match.trackId)
+                return nil
+            }
+            return AudioStream(url: u, mimeType: "application/vnd.apple.mpegurl", codecs: "", bitrate: 0,
+                               expiresAt: Date().addingTimeInterval(Self.urlTTL), headers: headers, isHLS: true)
+        }
         var head = URLRequest(url: u)
         head.httpMethod = "HEAD"
         head.timeoutInterval = 6
         head.setValue(Self.clientUserAgent, forHTTPHeaderField: "User-Agent")
-        guard let r = try? await HTTP.send(head), r.status < 400 else {
+        guard let r = try? await HTTP.send(head), r.isSuccess,
+              !(r.header("Content-Type")?.lowercased().hasPrefix("text/") ?? false) else {
             await state.forget(match.trackId)
             return nil
         }
         let length = r.header("Content-Length").flatMap { Int($0) } ?? 0
         let seconds = (match.durationMs ?? q.durationMs) / 1000
         // Битрейт VK не сообщает: считаем по размеру файла, если он известен.
-        let bitrate = (length > 0 && seconds > 0 && !s.contains(".m3u8")) ? length * 8 / seconds : 0
+        let bitrate = (length > 0 && seconds > 0) ? length * 8 / seconds : 0
         return AudioStream(url: u, mimeType: "audio/mpeg", codecs: "mp3", bitrate: bitrate,
                            expiresAt: Date().addingTimeInterval(Self.urlTTL),
-                           headers: ["User-Agent": Self.clientUserAgent], isHLS: s.contains(".m3u8"))
+                           headers: ["User-Agent": Self.clientUserAgent], isHLS: false)
     }
 
     // MARK: - Проверка доступа после входа

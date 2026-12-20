@@ -12,12 +12,9 @@ struct YtmBrowseScreen: View {
             if let sections = loader.value {
                 ForEach(sections) { section in
                     Section {
-                        let tracks = section.items.compactMap { item -> SpotifyTrack? in
-                            if case .track(let track) = item.kind { return track }
-                            return nil
-                        }
+                        let context = sectionTrackContext(section.items)
                         ForEach(section.items) { item in
-                            row(item, tracks: tracks, section: section)
+                            row(item, tracks: context.tracks, firstIndexById: context.firstIndexById, section: section)
                         }
                     } header: {
                         if let browseId = section.browseId {
@@ -46,10 +43,22 @@ struct YtmBrowseScreen: View {
         .onAppear { load(force: false) }
     }
 
-    @ViewBuilder private func row(_ item: YtmCatalog.BrowseItem, tracks: [SpotifyTrack], section: YtmCatalog.BrowseSection) -> some View {
+    private func sectionTrackContext(_ items: [YtmCatalog.BrowseItem]) -> (tracks: [SpotifyTrack], firstIndexById: [String: Int]) {
+        var tracks: [SpotifyTrack] = []
+        var firstIndexById: [String: Int] = [:]
+        for item in items {
+            if case .track(let track) = item.kind {
+                if firstIndexById[track.id] == nil { firstIndexById[track.id] = tracks.count }
+                tracks.append(track)
+            }
+        }
+        return (tracks, firstIndexById)
+    }
+
+    @ViewBuilder private func row(_ item: YtmCatalog.BrowseItem, tracks: [SpotifyTrack], firstIndexById: [String: Int], section: YtmCatalog.BrowseSection) -> some View {
         switch item.kind {
         case .track(let track):
-            SpotifyTrackRow(track: track, context: tracks, index: tracks.firstIndex(where: { $0.id == track.id }) ?? 0,
+            SpotifyTrackRow(track: track, context: tracks, index: firstIndexById[track.id] ?? 0,
                             queueTitle: section.title.isEmpty ? title : section.title, origin: .list)
         case .album(let album):
             NavigationLink(destination: SpotifyAlbumScreen(albumId: album.id, name: album.name)) {

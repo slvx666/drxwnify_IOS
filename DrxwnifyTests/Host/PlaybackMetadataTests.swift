@@ -75,6 +75,11 @@ func testPlaybackMetadata() {
     expect(manager.segmentToSkip(at: 20, in: segments) == nil, "SponsorBlock: после сегмента не пропускает")
     expect(manager.segmentToSkip(at: 35, in: segments) == outro, "SponsorBlock: следующий сегмент независим")
 
+    let playlist = PlaybackRecoveryRules.isAudioPlaylist
+    expect(playlist(Data("#EXTM3U\r\n#EXTINF:5,\r\npart.ts".utf8)), "HLS media playlist")
+    expect(playlist(Data("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\na.m3u8".utf8)), "HLS master playlist")
+    expect(!playlist(Data("#EXTM3U\n#EXTINF:5,".utf8)), "HLS without audio segments")
+    expect(!playlist(Data("<html>error</html>".utf8)), "HTTP 200 error page")
     expect(PlaybackRecoveryRules.isNetworkError(URLError(.networkConnectionLost)), "обрыв соединения — сетевая ошибка")
     expect(PlaybackRecoveryRules.isNetworkError(URLError(.notConnectedToInternet)), "отсутствие сети — сетевая ошибка")
     expect(!PlaybackRecoveryRules.isNetworkError(URLError(.badServerResponse)), "ответ сервера не маскируется под обрыв сети")

@@ -64,7 +64,6 @@ final class PlayerController: NSObject, ObservableObject {
     private var currentAudio: ResolvedAudio?
     private var retriedCurrent = false
     private var wantsPlay = false
-    private var consecutiveFailures = 0
     private var resumeAfterInterruption = false
     private var timeObserver: Any?
     private var observations: [NSKeyValueObservation] = []
@@ -471,7 +470,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     // MARK: - Загрузка трека
 
-    private func load(_ index: Int, autoplay: Bool, startAt: Double = 0, isRetry: Bool = false) {
+    private func load(_ index: Int, autoplay: Bool, startAt: Double = 0, isRetry: Bool = false, broken: ProviderMatch? = nil) {
         guard queue.indices.contains(index) else { return }
         recordHistoryIfNeeded()
         loadTask?.cancel()
@@ -493,7 +492,7 @@ final class PlayerController: NSObject, ObservableObject {
         extendIfNeeded()
 
         // Следующий уже подготовлен — играем его без поиска.
-        if let pre = preloaded, pre.index == index, startAt == 0, pre.audio.stream.expiresAt > Date().addingTimeInterval(30) {
+        if let pre = preloaded, pre.index == index, !isRetry, startAt == 0, pre.audio.stream.expiresAt > Date().addingTimeInterval(30) {
             preloaded = nil
             preloadTask?.cancel()
             if player.items().contains(pre.item) && player.currentItem !== pre.item {
@@ -524,9 +523,13 @@ final class PlayerController: NSObject, ObservableObject {
         loadTask = Task { [weak self] in
             guard let self = self else { return }
             do {
+                if let broken {
+                    await self.engine.reportBroken(track.audioQuery, broken)
+                    try Task.checkCancellation()
+                }
                 var audio = try await self.resolve(track)
                 if Task.isCancelled { return }
-                if audio.stream.isHLS || Equalizer.isHls(audio.stream.url) {
+                if audio.match.provider != .VK, audio.stream.isHLS || Equalizer.isHls(audio.stream.url) {
                     audio.stream = await HlsStreamBridge.prepare(stream: audio.stream)
                 }
                 if Task.isCancelled { return }
@@ -672,7 +675,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     /// Поток сломался: один раз пробуем другую версию, потом — следующий трек.
     private func playbackFailed() {
-        guard let c = currentIndex, let track = current else { return }
+        guard let c = currentIndex, current != nil else { return }
         let at = position
         if let error = currentItem?.error, PlaybackRecoveryRules.isNetworkError(error) {
             hadNetworkFailure = true
@@ -682,29 +685,30 @@ final class PlayerController: NSObject, ObservableObject {
             updateNowPlaying()
             return
         }
-        if let audio = currentAudio {
-            let q = track.audioQuery
-            let e = engine
-            Task { await e.reportBroken(q, audio.match) }
+        if let error = currentItem?.error as NSError? {
+            AudioDiagnostics.shared.log("STREAM", "\(error.domain) \(error.code)")
         }
         if !retriedCurrent {
-            load(c, autoplay: wantsPlay, startAt: at, isRetry: true)
+            load(c, autoplay: wantsPlay, startAt: at, isRetry: true, broken: currentAudio?.match)
         } else {
             fail(L("ios_audio_stream_failed"), index: c)
         }
     }
 
     private func fail(_ message: String, index: Int) {
+        guard currentIndex == index else { return }
         isLoading = false
-        // Трек не найден — идём дальше по очереди, но не больше трёх неудач подряд.
-        if wantsPlay, consecutiveFailures < 3, let n = nextIndex(auto: false), n != index {
-            consecutiveFailures += 1
-            load(n, autoplay: true)
-        } else {
-            consecutiveFailures = 0
-            wantsPlay = false
-            isPlaying = false
-        }
+        wantsPlay = false
+        isPlaying = false
+        dropPreload()
+        player.pause()
+        player.removeAllItems()
+        currentItem = nil
+        currentAudio = nil
+        serving = nil
+        servingStream = nil
+        servingLocal = false
+        updateNowPlaying()
         errorText = message
     }
 
@@ -830,29 +834,17 @@ final class PlayerController: NSObject, ObservableObject {
             do {
                 resolvedAudio = try await self.resolve(track)
             } catch {
-                if Task.isCancelled { return }
-                if !(error is URLError) {
-                    await MainActor.run {
-                        guard let i = self.queue.firstIndex(where: { $0.id == track.id }), i != self.currentIndex else { return }
-                        AudioDiagnostics.shared.log("QUEUE", "'\(track.title)' has no source — removed before its turn")
-                        self.remove(at: i)
-                    }
-                }
+                // A failed speculative fetch must never mutate the queue.
                 return
             }
             guard !Task.isCancelled else { return }
             var audio = resolvedAudio
-            if audio.stream.isHLS || Equalizer.isHls(audio.stream.url) {
+            if audio.match.provider != .VK, audio.stream.isHLS || Equalizer.isHls(audio.stream.url) {
                 audio.stream = await HlsStreamBridge.prepare(stream: audio.stream)
             }
             if Task.isCancelled { return }
             let resolved = audio
             if !resolved.isLocal, RecommendedTracks.shared.tooLow(track.id, bitrate: resolved.stream.bitrate) {
-                // Рекомендация с плохим звуком убирается из очереди заранее.
-                await MainActor.run {
-                    guard let i = self.queue.firstIndex(where: { $0.id == track.id }), i != self.currentIndex else { return }
-                    self.remove(at: i)
-                }
                 return
             }
             await MainActor.run {
@@ -878,7 +870,6 @@ final class PlayerController: NSObject, ObservableObject {
                 self.isPlaying = status == .playing
                 if self.isPlaying && !wasPlaying { self.autoSleepTimerIfDue() }
                 if self.currentItem != nil { self.isLoading = status == .waitingToPlayAtSpecifiedRate }
-                if self.isPlaying { self.consecutiveFailures = 0 }
                 self.lastTick = nil
                 self.updateNowPlaying()
             }
@@ -903,6 +894,10 @@ final class PlayerController: NSObject, ObservableObject {
     private func playerItemChanged(_ item: AVPlayerItem?) {
         guard let item = item, let pre = preloaded, item === pre.item, item !== currentItem,
               queue.indices.contains(pre.index) else { return }
+        if currentItem?.status == .failed {
+            playbackFailed()
+            return
+        }
         recordHistoryIfNeeded()
         preloaded = nil
         currentIndex = pre.index

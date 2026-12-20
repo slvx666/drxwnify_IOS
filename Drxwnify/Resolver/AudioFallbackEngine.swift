@@ -229,7 +229,7 @@ final class AudioFallbackEngine {
         }
         // 2–3. Ручной выбор и свежий автоматический из БД.
         let stored = load(key)
-        if let manual = stored.first(where: { $0.match.confidence >= Self.manualConfidence }),
+        if !forceRace, let manual = stored.first(where: { $0.match.confidence >= Self.manualConfidence }),
            await usable(manual.match, q, excluding: excluding) {
             await state.remember(key, [manual.match])
             return [manual.match]
@@ -331,20 +331,31 @@ final class AudioFallbackEngine {
     private func stream(for q: AudioQuery, pickMode: SourcePickMode?) async throws -> ResolvedAudio {
         if active().isEmpty { throw AudioResolveError.noSources }
         var tried = Set<String>()
+        var unavailable = Set<AudioProviderId>()
+        var networkError: Error?
         for attempt in 0..<2 {
-            let candidates = await resolve(q, forceRace: pickMode != nil || attempt > 0, excluding: [], pickMode: pickMode ?? mode)
+            let candidates = await resolve(q, forceRace: pickMode != nil || attempt > 0, excluding: unavailable, pickMode: pickMode ?? mode)
             for m in candidates {
                 let id = "\(m.provider.rawValue):\(m.trackId)"
-                if tried.contains(id) { continue }
-                tried.insert(id)
+                guard tried.insert(id).inserted else { continue }
                 try Task.checkCancellation()
-                if let p = provider(m.provider), let s = try? await p.stream(q, match: m) {
-                    return ResolvedAudio(match: m, stream: s)
+                unavailable.insert(m.provider)
+                guard await usable(m, q, excluding: []), let p = provider(m.provider) else { continue }
+                do {
+                    if let stream = try await p.stream(q, match: m) {
+                        try Task.checkCancellation()
+                        return ResolvedAudio(match: m, stream: stream)
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    if PlaybackRecoveryRules.isNetworkError(error) { networkError = error }
                 }
-                await state.markFailed(m)
+                // A failed lookup (including preload) isn't proof of a broken recording.
             }
             await state.forget(q.cacheKey)
         }
+        try Task.checkCancellation()
+        if let networkError { throw networkError }
         throw AudioResolveError.notFound
     }
 

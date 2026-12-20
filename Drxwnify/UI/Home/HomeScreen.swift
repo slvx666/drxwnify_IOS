@@ -195,17 +195,14 @@ private struct HomeContent: View {
 
 private struct ConcertsHomeBlock: View {
     @State private var concerts: [Concert] = []
+    @State private var picks: [Concert] = []
+    @State private var maxPrice: Int = Concerts.taste.maxPrice
     @State private var loading = true
     @State private var started = false
 
-    private var taste: ConcertTaste { Concerts.taste }
-    private var picks: [Concert] {
-        ConcertGenres.recommend(concerts, taste: taste.genres, maxPrice: taste.maxPrice)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("concerts_picks_label", taste.maxPrice))
+            Text(L("concerts_picks_label", maxPrice))
                 .font(.caption).foregroundColor(.secondary).padding(.horizontal, 16)
             if !picks.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -230,6 +227,7 @@ private struct ConcertsHomeBlock: View {
             .padding(.horizontal, 16)
         }
         .onAppear {
+            refreshPicks()
             guard !started else { return }
             started = true
             Task {
@@ -237,9 +235,17 @@ private struct ConcertsHomeBlock: View {
                 await MainActor.run {
                     concerts = list
                     loading = false
+                    refreshPicks()
                 }
             }
         }
+    }
+
+    private func refreshPicks() {
+        let taste = Concerts.taste
+        if maxPrice != taste.maxPrice { maxPrice = taste.maxPrice }
+        let next = concerts.isEmpty ? [] : ConcertGenres.recommend(concerts, taste: taste.genres, maxPrice: taste.maxPrice)
+        if next != picks { picks = next }
     }
 
     private func card(_ concert: Concert) -> some View {
@@ -341,32 +347,28 @@ struct ForYouGrid: View {
     let starting: Bool
     let play: (SpotifyTrack) -> Void
     let dice: () -> Void
-    private var env: AppEnvironment { AppEnvironment.shared }
-    private var player: PlayerController { env.player }
-    @ObservedObject private var playing = NowPlayingID.shared
     @State private var page = 0
 
     private enum Cell: Hashable { case track(SpotifyTrack), dice }
 
-    private var pages: [[Cell]] {
+    private static let spacing: CGFloat = 8
+
+    private func makePages() -> [[Cell]] {
         var cells: [Cell] = tracks.prefix(ForYouRecommender.target).map { .track($0) }
         cells.insert(.dice, at: min(8, cells.count))
         return stride(from: 0, to: cells.count, by: 9).map { Array(cells[$0..<min(cells.count, $0 + 9)]) }
     }
 
-    private static let spacing: CGFloat = 8
-    private var side: CGFloat { UIMetrics.width - 32 }
-    private var cell: CGFloat { ((side - Self.spacing * 2) / 3).rounded(.down) }
-    private var height: CGFloat {
-        let rows = pages.first.map { ($0.count + 2) / 3 } ?? 1
-        return cell * CGFloat(rows) + Self.spacing * CGFloat(rows - 1)
-    }
-
     var body: some View {
-        VStack(spacing: 6) {
+        let pages = makePages()
+        let side = UIMetrics.width - 32
+        let cell = ((side - Self.spacing * 2) / 3).rounded(.down)
+        let rows = pages.first.map { ($0.count + 2) / 3 } ?? 1
+        let height = cell * CGFloat(rows) + Self.spacing * CGFloat(rows - 1)
+        return VStack(spacing: 6) {
             TabView(selection: $page) {
                 ForEach(Array(pages.enumerated()), id: \.offset) { i, cells in
-                    grid(cells)
+                    grid(cells, cell: cell)
                         .frame(width: side, height: height, alignment: .topLeading)
                         .tag(i)
                 }
@@ -385,23 +387,23 @@ struct ForYouGrid: View {
         .padding(.horizontal, 16)
     }
 
-    private func grid(_ cells: [Cell]) -> some View {
+    private func grid(_ cells: [Cell], cell: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Self.spacing) {
             ForEach(0..<((cells.count + 2) / 3), id: \.self) { r in
                 HStack(spacing: Self.spacing) {
                     ForEach(Array(cells[(r * 3)..<min(cells.count, r * 3 + 3)].enumerated()), id: \.offset) { _, c in
-                        view(c)
+                        view(c, cell: cell)
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func view(_ c: Cell) -> some View {
+    @ViewBuilder private func view(_ c: Cell, cell: CGFloat) -> some View {
         switch c {
         case .track(let t):
             ArtworkView(url: cover(t), size: cell, cornerRadius: 6)
-                .overlay(playing.catalogId == t.id ? RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 3) : nil)
+                .overlay(NowPlayingBorder(trackId: t.id, cornerRadius: 6))
                 .contentShape(Rectangle())
                 .onTapGesture { play(t) }
                 .trackContextMenu(Track(t))
@@ -422,38 +424,63 @@ struct ForYouGrid: View {
     }
 }
 
+/// Подписка только на `NowPlayingID` у рамки одной ячейки, чтобы смена трека не перестраивала всю сетку/ряды.
+private struct NowPlayingBorder: View {
+    let trackId: String
+    var cornerRadius: CGFloat = 6
+    @ObservedObject private var playing = NowPlayingID.shared
+
+    var body: some View {
+        if playing.catalogId == trackId {
+            RoundedRectangle(cornerRadius: cornerRadius).stroke(Color.accentColor, lineWidth: 3)
+        } else {
+            EmptyView()
+        }
+    }
+}
+
+private struct TrackCardTitle: View {
+    let trackId: String
+    let name: String
+    @ObservedObject private var playing = NowPlayingID.shared
+
+    var body: some View {
+        Text(name).font(.footnote.weight(.semibold)).lineLimit(1)
+            .foregroundColor(playing.catalogId == trackId ? .accentColor : .primary)
+    }
+}
+
 /// Ряд обложек треков: тап играет ряд с этого трека, долгое нажатие — меню трека.
 struct TrackCardsRow: View {
     let tracks: [SpotifyTrack]
     var title: String?
     private var env: AppEnvironment { AppEnvironment.shared }
     private var player: PlayerController { env.player }
-    @ObservedObject private var playing = NowPlayingID.shared
 
     private var shown: [(offset: Int, element: SpotifyTrack)] {
         var seen = Set<String>()
-        return Array(tracks.enumerated()).filter { seen.insert($0.element.id).inserted }
+        return tracks.enumerated().filter { seen.insert($0.element.id).inserted }
     }
 
     var body: some View {
+        let width = cardWidth
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(shown, id: \.element.id) { item in
-                    card(item.element, index: item.offset)
+                    card(item.element, index: item.offset, width: width)
                 }
             }
             .padding(.horizontal, 16)
         }
     }
 
-    private func card(_ t: SpotifyTrack, index: Int) -> some View {
+    private func card(_ t: SpotifyTrack, index: Int, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            ArtworkView(url: cover(t), size: cardWidth, cornerRadius: 8)
-            Text(t.name).font(.footnote.weight(.semibold)).lineLimit(1)
-                .foregroundColor(playing.catalogId == t.id ? .accentColor : .primary)
+            ArtworkView(url: cover(t), size: width, cornerRadius: 8)
+            TrackCardTitle(trackId: t.id, name: t.name)
             Text(t.artistNames).font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
-        .frame(width: cardWidth, alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { player.play(tracks.map { Track($0) }, startIndex: index, title: title, origin: .list) }
         .trackContextMenu(Track(t))
@@ -518,12 +545,16 @@ struct AlbumCardsRow: View {
         return L("home_type_album")
     }
 
-    static func releasedAgo(_ date: String?) -> String? {
-        guard let raw = date, raw.count >= 10 else { return nil }
+    private static let releaseDateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         f.locale = Locale(identifier: "en_US_POSIX")
-        guard let day = f.date(from: String(raw.prefix(10))) else { return nil }
+        return f
+    }()
+
+    static func releasedAgo(_ date: String?) -> String? {
+        guard let raw = date, raw.count >= 10 else { return nil }
+        guard let day = releaseDateFormatter.date(from: String(raw.prefix(10))) else { return nil }
         let cal = Calendar.current
         let days = max(0, cal.dateComponents([.day], from: cal.startOfDay(for: day), to: cal.startOfDay(for: Date())).day ?? 0)
         if days == 0 { return L("home_today") }
@@ -545,7 +576,7 @@ struct GenreTilesRow: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            LazyHStack(spacing: 10) {
                 ForEach(shown, id: \.self) { g in
                     NavigationLink(destination: GenreScreen(genre: g)) { tile(g) }
                         .buttonStyle(PlainButtonStyle())
