@@ -1,21 +1,25 @@
 #!/bin/bash
-# Проверки формата на VM под macOS (симулятора iOS нет). Запуск: scripts/test.ps1 с Windows.
+# Проверки формата на macOS без симулятора. Запуск: scripts/test.ps1 с Windows.
 # Собирает чистые (без UIKit/GRDB) исходники приложения вместе с DrxwnifyTests/Host.
 set -e
-cd "$HOME/drxwnify-ios"
-T="$HOME/drxwnify-hosttest"
-rm -rf "$T" && mkdir -p "$T"
+cd "$(dirname "$0")/.."
+T="$(mktemp -d "${TMPDIR:-/tmp}/drx-host.XXXXXXXX")"
+trap 'rm -rf "$T"' EXIT
 PYTHON="/Applications/Xcode.app/Contents/Developer/usr/bin/python3"
 [ -x "$PYTHON" ] || PYTHON="python3"
 
 SOURCES=(
+  Drxwnify/UI/Common/ThemePalette.swift
+  Drxwnify/Friends/ChatReactionRules.swift
   Drxwnify/Storage/Prefs/PrefKey.swift
   Drxwnify/Storage/Prefs/PreferenceKeys.generated.swift
   Drxwnify/Storage/Prefs/TypedStore.swift
   Drxwnify/Storage/Prefs/PreferencesProto.swift
   Drxwnify/Storage/Prefs/AndroidPrefsXML.swift
   Drxwnify/Storage/Zip/ZipArchive.swift
+  Drxwnify/Storage/Backup/BackupContents.swift
   Drxwnify/Support/HTTP.swift
+  Drxwnify/Support/ProxyConfig.swift
   Drxwnify/Support/JSON.swift
   Drxwnify/Support/Localization.swift
   Drxwnify/Support/Lock.swift
@@ -58,6 +62,9 @@ SOURCES=(
 
 "$PYTHON" scripts/nostr_vectors.py "$T/nostr.json"
 "$PYTHON" scripts/test_fixtures.py make Drxwnify/Resources/Schema/song_v40.sql "$T/android.backup"
-swiftc -O -swift-version 5 -D DRX_HOST_TESTS -o "$T/host-tests" "${SOURCES[@]}" DrxwnifyTests/Host/*.swift 2>&1 | grep -E "error|warning: unre" || true
+if ! swiftc -swift-version 5 -whole-module-optimization -Onone -D DRX_HOST_TESTS -o "$T/host-tests" "${SOURCES[@]}" DrxwnifyTests/Host/*.swift >"$T/compile.log" 2>&1; then
+  cat "$T/compile.log"
+  exit 1
+fi
 NOSTR_VECTORS="$T/nostr.json" LIVE="${LIVE:-0}" "$T/host-tests" "$T/android.backup" "$T/ios.backup"
 "$PYTHON" scripts/test_fixtures.py verify "$T/ios.backup"

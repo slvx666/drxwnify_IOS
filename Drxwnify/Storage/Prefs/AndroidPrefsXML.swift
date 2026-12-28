@@ -11,10 +11,17 @@ import Foundation
 ///     </map>
 enum AndroidPrefsXML {
     static func decode(_ data: Data) -> [String: PrefValue] {
+        (try? decodeChecked(data)) ?? [:]
+    }
+
+    static func decodeChecked(_ data: Data) throws -> [String: PrefValue] {
         let delegate = ParserDelegate()
         let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
-        parser.parse()
+        guard parser.parse(), delegate.mapRoot, parser.parserError == nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         return delegate.values
     }
 
@@ -66,6 +73,7 @@ enum AndroidPrefsXML {
 
     private final class ParserDelegate: NSObject, XMLParserDelegate {
         var values: [String: PrefValue] = [:]
+        var mapRoot = false
         private var depth = 0
         private var currentName: String?
         private var text = ""
@@ -76,6 +84,7 @@ enum AndroidPrefsXML {
         func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?,
                     qualifiedName: String?, attributes: [String: String] = [:]) {
             depth += 1
+            if depth == 1 { mapRoot = element == "map" }
             if depth == 2 {
                 let name = attributes["name"]
                 let raw = attributes["value"]

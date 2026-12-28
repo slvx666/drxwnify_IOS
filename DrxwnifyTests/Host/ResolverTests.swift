@@ -9,6 +9,9 @@ func testResolver() {
     expect(FuzzyTrackMatch.featuredArtists("Song (feat. A & B)") == ["A", "B"], "гости из названия")
     expect(FuzzyTrackMatch.titleVariants("07 - Song (Remastered) - 2011 Remaster").contains("Song"), "варианты названия")
 
+    expect(FuzzyTrackMatch.best(artist: "The Dale Cooper Quartet", title: "Aucun Cave", durationSec: 0,
+                                candidates: [C(id: "correct", title: "Aucun Cave", artists: ["Dale Cooper Quartet"], durationSec: 409)])?.id == "correct",
+           "Aucun Cave с неизвестной длительностью и без артикля")
     let exact = FuzzyTrackMatch.best(artist: "Daft Punk", title: "Get Lucky", durationSec: 248,
                                      candidates: [C(id: "a", title: "Get Lucky", artists: ["Daft Punk"], durationSec: 249)])
     expect(exact != nil && abs((exact?.score ?? 0) - 1.05) < 0.0001, "точное совпадение: 0.6 + 0.4 + 0.05")
@@ -82,4 +85,48 @@ func testResolver() {
     expect(slskReader.str() == "drxwnify", "slsk str")
     let loginPkt = SlskProtocol.login(username: "user", pass: "pass")
     expect(loginPkt.count > 20, "slsk login packet")
+}
+
+/// Metadata-only replay of failures observed in the Android audio journal.
+private final class RecordedProvider: AudioProvider {
+    let id: AudioProviderId
+    let searchTimeout: TimeInterval = 0.15
+    let credit: String?
+
+    init(_ id: AudioProviderId, credit: String? = nil) {
+        self.id = id
+        self.credit = credit
+    }
+
+    func search(_ query: AudioQuery) async throws -> ProviderMatch? {
+        guard let credit else {
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+            return nil
+        }
+        let length = query.durationMs / 1000
+        let hit = FuzzyTrackMatch.best(artist: query.primaryArtist, title: query.title, durationSec: length,
+                                       candidates: [.init(id: "fixture", title: query.title, artists: [credit], durationSec: length)])
+        guard let hit else { return nil }
+        return ProviderMatch(provider: id, trackId: hit.id, title: query.title, artist: credit,
+                             durationMs: query.durationMs, confidence: hit.score, thumbnailUrl: nil, qualityKbps: 160)
+    }
+
+    func stream(_ query: AudioQuery, match: ProviderMatch) async throws -> AudioStream? { nil }
+}
+
+func testRecordedSearches() async {
+    for (title, credits, duration, source) in [
+        ("Shower Song", ["Alpha Aniki", "Isaak Wolf"], 170000, AudioProviderId.YOUTUBE),
+        ("WITCH HOUSE", ["Tropic Gold", "Harpy"], 204000, AudioProviderId.VK)
+    ] {
+        let q = AudioQuery(catalogId: nil, title: title, artists: credits, album: nil, durationMs: duration, isrc: nil)
+        let stalled = RecordedProvider(.SOUNDCLOUD)
+        let found = RecordedProvider(source, credit: credits[0])
+        let start = ProcessInfo.processInfo.systemUptime
+        let result = await ParallelAudioResolver.resolve(query: q, providers: [stalled, found], mode: .SPEED)
+        expect(result.winner?.provider == source && ProcessInfo.processInfo.systemUptime - start < 2,
+               "\(title) — ответивший источник побеждает зависший")
+        let timeout = await ParallelAudioResolver.resolve(query: q, providers: [stalled], mode: .AUTO)
+        expect(!timeout.allMissed && timeout.winner == nil, "\(title) — тайм-аут не означает отсутствие трека")
+    }
 }

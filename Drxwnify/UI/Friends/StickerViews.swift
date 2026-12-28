@@ -101,10 +101,28 @@ struct StickerImage: UIViewRepresentable {
     let id: String
     var height: CGFloat = 96
 
-    private static var cache: [String: UIImage] = [:]
+    private static let cache: NSCache<NSString, UIImage> = {
+        let images = NSCache<NSString, UIImage>()
+        images.totalCostLimit = 48 * 1024 * 1024
+        return images
+    }()
+
+    static func thumbnail(_ sticker: StickerStore.Sticker) -> UIImage? {
+        let key = ("small:" + sticker.id) as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let url = sticker.url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 96,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: frame)
+        cache.setObject(image, forKey: key, cost: frame.bytesPerRow * frame.height)
+        return image
+    }
 
     static func image(_ id: String) -> UIImage? {
-        if let i = cache[id] { return i }
+        if let i = cache.object(forKey: id as NSString) { return i }
         guard let url = StickerStore.byId[id]?.url ?? Bundle.main.url(forResource: id, withExtension: "webp"),
               let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let count = CGImageSourceGetCount(src)
@@ -124,7 +142,11 @@ struct StickerImage: UIViewRepresentable {
         } else if let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
             result = UIImage(cgImage: cg)
         }
-        if let r = result { cache[id] = r }
+        if let r = result {
+            let frame = r.images?.first?.cgImage ?? r.cgImage
+            let bytes = frame.map { $0.bytesPerRow * $0.height * max(1, count) } ?? 0
+            cache.setObject(r, forKey: id as NSString, cost: bytes)
+        }
         return result
     }
 

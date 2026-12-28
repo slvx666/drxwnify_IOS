@@ -139,7 +139,7 @@ struct DebugTrackMenuSheet: View {
             SendTracksSheet(tracks: [track], addToPlaylist: addToPlaylist.map { add in { close(then: add) } })
                 .environmentObject(env).environmentObject(downloads)
                 .modifier(MediumSheet())
-                .modifier(ThemedRoot(theme: AppTheme.current))
+                .modifier(ThemedRoot())
         }
         .background(EmptyView().sheet(isPresented: $showInfo) {
             TrackInfoScreen(track: track, isCurrent: isCurrent).environmentObject(player).environmentObject(downloads).themedSheet()
@@ -208,7 +208,7 @@ struct DebugTrackMenuSheet: View {
             }
             Spacer()
             Button(action: { likes.toggle(track); UIImpactFeedbackGenerator(style: .light).impactOccurred() }) {
-                Image(systemName: isLiked ? "heart.fill" : "heart").font(.title2).foregroundColor(isLiked ? .red : .primary)
+                ThemeLikeIcon(liked: isLiked, size: 22)
             }
         }
         .padding(.horizontal, 6)
@@ -318,8 +318,7 @@ struct TrackMenuItems: View {
                         Text(track.artistNames).font(.caption).foregroundColor(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    Image(systemName: isLiked ? "heart.fill" : "heart")
-                        .foregroundColor(isLiked ? .red : .secondary)
+                    ThemeLikeIcon(liked: isLiked, size: 19)
                 }
             }
         }

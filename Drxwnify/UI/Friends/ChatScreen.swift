@@ -32,30 +32,17 @@ struct ChatScreen: View {
     @State private var forwardingMany: [ChatMessage]?
     @EnvironmentObject private var env: AppEnvironment
 
-    private static let quickReactions = ["❤️", "🔥", "😂", "👍", "😮", "😢"]
+    @State private var menuReactions = ChatReactionRules.defaults
 
     private var name: String { friends.data[peer]?.name ?? friends.friends.first { $0.pubkey == peer }?.name ?? String(peer.prefix(8)) }
 
     var body: some View {
         let _ = RenderCount.hit("chat")
         VStack(spacing: 0) {
-            // Лента перевёрнута: новое — у нижнего края сразу, без прокрутки при открытии (раньше чат пролистывался
-            // сверху вниз за несколько кадров). Каждая строка переворачивается обратно.
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 6) {
-                        Color.clear.frame(height: 1).id("chat-bottom")
-                        // Метка примерно в полэкрана от низа: ушла с экрана — показать «вниз».
-                        Color.clear.frame(height: UIScreen.main.bounds.height * 0.5)
-                            .onAppear { bottomVisible = true }
-                            .onDisappear { bottomVisible = false }
-                            .padding(.bottom, -UIScreen.main.bounds.height * 0.5)
-                        if chats.isTyping(peer) {
-                            Text(L("ios_typing")).font(.caption).foregroundColor(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
-                                .flippedRow()
-                        }
-                        ForEach(lines.reversed()) { line in
+                    VStack(spacing: 6) {
+                        ForEach(lines) { line in
                             Group {
                                 if let day = line.day {
                                     Text(day).font(.caption.weight(.medium)).foregroundColor(.secondary)
@@ -71,18 +58,33 @@ struct ChatScreen: View {
                             // В режиме выбора строки отодвигаются вправо: кружок слева не налезает на сообщение.
                             .padding(.leading, selection != nil && line.day == nil ? 34 : 0)
                             .overlay(selectionOverlay(line))
-                            .flippedRow()
                             .id(line.id)
                         }
+                        if chats.isTyping(peer) {
+                            Text(L("ios_typing")).font(.caption).foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+                        }
+                        Color.clear.frame(height: 1).id("chat-bottom")
+                            .onAppear { bottomVisible = true; fromBottom = 0 }
+                            .onDisappear { bottomVisible = false }
                     }
                     .padding(.vertical, 10)
                     .background(GeometryReader { g in
-                        Color.clear.preference(key: ChatOffsetKey.self, value: -g.frame(in: .named("chat")).minY)
+                        Color.clear.preference(key: ChatOffsetKey.self, value: max(0, g.frame(in: .named("chat")).maxY - UIScreen.main.bounds.height * 0.8))
                     })
                 }
                 .coordinateSpace(name: "chat")
-                .flippedRow()
                 .onPreferenceChange(ChatOffsetKey.self) { fromBottom = $0 }
+                .onAppear {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        proxy.scrollTo("chat-bottom", anchor: .bottom)
+                    }
+                }
+                .onChange(of: lines.count) { _ in
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("chat-bottom", anchor: .bottom)
+                    }
+                }
                 .overlay(scrollDownButton(proxy), alignment: .bottomTrailing)
             }
             if let sel = selection {
@@ -92,6 +94,7 @@ struct ChatScreen: View {
                     .padding(.bottom, miniPlayerGap)
             }
         }
+        .background(ThemeBackdrop(.chat))
         .overlay(menuOverlay)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
@@ -126,6 +129,7 @@ struct ChatScreen: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         allReactions = false
+        menuReactions = ReactionCatalog.top(env.prefs.shared("chat"))
         reactionQuery = ""
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { menuFor = m }
     }
@@ -158,7 +162,6 @@ struct ChatScreen: View {
         }
     }
 
-    private static let menuReactions = ["❤️", "👍", "🔥", "😂", "😢", "😮", "🤯"]
 
     @ViewBuilder private func reactionPicker(_ m: ChatMessage) -> some View {
         if allReactions {
@@ -173,7 +176,7 @@ struct ChatScreen: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 6) {
                         ForEach(ReactionCatalog.search(reactionQuery), id: \.self) { e in
                             Button(action: { closeMenu { chats.react(m, key: e) } }) {
-                                Text(e).font(.system(size: 30)).frame(height: 44)
+                                ReactionGlyph(key: e, size: 30).frame(height: 44)
                             }
                             .buttonStyle(PlainButtonStyle())
                         }
@@ -188,9 +191,10 @@ struct ChatScreen: View {
         } else {
             let mine = Set((reactions[m.id] ?? []).filter { $0.reactor == friends.profile?.pubkey }.flatMap { $0.keyList })
             HStack(spacing: 2) {
-                ForEach(Self.menuReactions, id: \.self) { e in
+                ForEach(menuReactions, id: \.self) { e in
                     Button(action: { closeMenu { chats.react(m, key: e) } }) {
-                        Text(e).font(.system(size: 28)).frame(width: 40, height: 44)
+                        ReactionGlyph(key: e, size: UIMetrics.isNarrow ? 22 : 27)
+                            .frame(width: min(40, max(28, (UIMetrics.width - 92) / 7)), height: 44)
                             .background(Circle().fill(mine.contains(e) ? Color.accentColor.opacity(0.3) : Color.clear))
                     }
                     .buttonStyle(PlainButtonStyle())
@@ -371,12 +375,11 @@ struct ChatScreen: View {
                 .padding(.horizontal, 8).padding(.vertical, 2)
                 .background(Capsule().fill(Color.secondary.opacity(0.18)))
                 if let list = reactions[m.id], !list.isEmpty {
-                    Text(list.flatMap { $0.keyList }.joined(separator: " ")).font(.caption)
-                        .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.secondary.opacity(0.2)))
+                    reactionChips(m, list)
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { chats.react(m, key: MessagesSettingsScreen.quick(env.prefs.shared("chat"))) }
+            .onTapGesture(count: 2) { chats.react(m, key: ReactionCatalog.quick(env.prefs.shared("chat"))) }
             .onLongPressGesture(minimumDuration: 0.35) { openMenu(m) }
             .modifier(SwipeToReply { replyTo = m; editing = nil })
             if !m.mine { Spacer(minLength: 50) }
@@ -412,7 +415,12 @@ struct ChatScreen: View {
                         .overlay(Rectangle().fill(Color.accentColor).frame(width: 2), alignment: .leading)
                 }
                 if let card = m.card { musicCard(card) }
-                if !m.text.isEmpty { messageText(m.text) }
+                if let video = ChatVideoLink(m.text) {
+                    ChatVideoPreview(id: video.id)
+                    if !video.caption.isEmpty { messageText(video.caption) }
+                } else if !m.text.isEmpty {
+                    messageText(m.text)
+                }
                 HStack(spacing: 4) {
                     if m.edited { Text(L("ios_edited")).font(.caption2) }
                     Text(time(m.ts)).font(.caption2)
@@ -420,13 +428,12 @@ struct ChatScreen: View {
                 }
                 .foregroundColor(.secondary)
                 if let list = reactions[m.id], !list.isEmpty {
-                    Text(list.flatMap { $0.keyList }.joined(separator: " ")).font(.caption)
-                        .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.secondary.opacity(0.2)))
+                    reactionChips(m, list)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(m.mine ? Color.accentColor.opacity(0.35) : Color.secondary.opacity(0.18)))
-            .onTapGesture(count: 2) { chats.react(m, key: MessagesSettingsScreen.quick(env.prefs.shared("chat"))) }
+            .onTapGesture(count: 2) { chats.react(m, key: ReactionCatalog.quick(env.prefs.shared("chat"))) }
             .onLongPressGesture(minimumDuration: 0.35) { openMenu(m) }
             .modifier(SwipeToReply { replyTo = m; editing = nil })
             if !m.mine { Spacer(minLength: 50) }
@@ -444,6 +451,7 @@ struct ChatScreen: View {
                     if let c = m.card {
                         musicCard(c)
                             .onLongPressGesture(minimumDuration: 0.35) { openMenu(m) }
+                        if let list = reactions[m.id], !list.isEmpty { reactionChips(m, list) }
                     }
                 }
                 HStack(spacing: 4) {
@@ -462,25 +470,30 @@ struct ChatScreen: View {
         .padding(.horizontal, 10)
     }
 
-    @ViewBuilder private func menu(_ m: ChatMessage) -> some View {
-        Button(action: { replyTo = m; editing = nil }) { Label(L("ios_reply"), systemImage: "arrowshape.turn.up.left") }
-        ForEach(Self.quickReactions, id: \.self) { e in
-            Button(action: { chats.react(m, key: e) }) { Text(e) }
+    private func reactionChips(_ message: ChatMessage, _ list: [ChatReaction]) -> some View {
+        let own = list.first { $0.reactor == friends.profile?.pubkey }
+        let keys = list.flatMap { $0.keyList }
+        let unique = keys.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        return HStack(spacing: 3) {
+            ForEach(unique, id: \.self) { key in
+                let selected = own?.keyList.contains(key) == true
+                let count = keys.filter { $0 == key }.count
+                Button(action: { chats.react(message, key: key) }) {
+                    HStack(spacing: 2) {
+                        ReactionGlyph(key: key, size: 18)
+                        if count > 1 { Text(String(count)).font(.caption2.weight(.semibold)) }
+                    }
+                    .padding(.horizontal, 5).frame(minHeight: 28)
+                    .background(Capsule().fill(selected ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            if let own, own.state == ChatMessage.stateFailed {
+                Button(action: { chats.retryReaction(own) }) { Image(systemName: "arrow.clockwise.circle").foregroundColor(.red) }
+                    .accessibilityLabel(Text(L("retry")))
+            }
         }
-        if !m.text.isEmpty {
-            Button(action: { UIPasteboard.general.string = Stickers.plain(m.text) }) { Label(L("ios_copy"), systemImage: "doc.on.doc") }
-        }
-        Button(action: { forwarding = m }) { Label(L("ios_forward"), systemImage: "arrowshape.turn.up.right") }
-        if m.mine && !m.text.isEmpty {
-            Button(action: { editing = m; replyTo = nil; draft.text = m.text }) { Label(L("ios_edit"), systemImage: "pencil") }
-        }
-        if m.mine && m.state == ChatMessage.stateFailed {
-            Button(action: { chats.retry(m) }) { Label(L("retry"), systemImage: "arrow.clockwise") }
-        }
-        if m.mine {
-            Button(action: { chats.delete(m, forBoth: true) }) { Label(L("ios_delete_for_both"), systemImage: "trash") }
-        }
-        Button(action: { chats.delete(m, forBoth: false) }) { Label(L("ios_delete_for_me"), systemImage: "trash.slash") }
     }
 
     @ViewBuilder private func stateIcon(_ m: ChatMessage) -> some View {
@@ -492,19 +505,24 @@ struct ChatScreen: View {
     }
 
     private func musicCard(_ c: ChatMusic) -> some View {
-        Button(action: { open(c) }) {
-            HStack(spacing: 10) {
-                ArtworkView(url: c.cover, size: 48, cornerRadius: 6)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(c.by).font(.caption).foregroundColor(.secondary).lineLimit(1)
+        HStack(spacing: 5) {
+            Button(action: { open(c) }) {
+                HStack(spacing: 10) {
+                    ArtworkView(url: c.cover, size: 48, cornerRadius: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.title.isEmpty ? c.id : c.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if !c.by.isEmpty { Text(c.by).font(.caption).foregroundColor(.secondary).lineLimit(1) }
+                    }
+                    Image(systemName: c.kind == .track ? "play.circle.fill" : "chevron.right").foregroundColor(.accentColor)
                 }
-                Image(systemName: c.kind == .track ? "play.circle.fill" : "chevron.right").foregroundColor(.accentColor)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let track = c.track {
+                TrackMoreButton(track: track)
             }
         }
-        .buttonStyle(PlainButtonStyle())
     }
-
 
     private func open(_ c: ChatMusic) {
         if let t = c.track {
@@ -707,11 +725,48 @@ enum ReactionCatalog {
         ("🌚", "луна moon"), ("⚡", "молния lightning"), ("🏆", "кубок trophy"), ("🎵", "музыка нота music note"),
         ("🎸", "гитара guitar"), ("🥁", "барабан drum"), ("🎧", "наушники headphones"), ("🤘", "рок metal rock"),
         ("😇", "ангел angel"), ("🥰", "милота cute"), ("😏", "ухмылка smirk"), ("🙄", "закатил глаза eye roll"),
-        ("😬", "неловко awkward"), ("🥶", "холодно cold"), ("🥵", "жарко hot"), ("✨", "блёстки sparkles"),
+        ("🍓", "клубника strawberry"), ("✅", "готово check"), ("😬", "неловко awkward"), ("🥶", "холодно cold"), ("🥵", "жарко hot"), ("✨", "блёстки sparkles"),
     ]
 
-    static func search(_ q: String) -> [String] {
-        let t = q.trimmingCharacters(in: .whitespaces).lowercased()
-        return all.filter { t.isEmpty || $0.1.contains(t) || $0.0 == t }.map { $0.0 }
+    static func search(_ query: String) -> [String] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let emoji = all.filter { q.isEmpty || $0.1.contains(q) || $0.0 == q }.map { "e:" + $0.0 }
+        let stickers = StickerStore.all.filter { q.isEmpty || $0.code.lowercased().contains(q) || $0.id.lowercased().contains(q) }
+        return emoji + stickers.map { "s:" + $0.id }
+    }
+
+    static func known(_ key: String) -> Bool {
+        let value = String(key.dropFirst(2))
+        if key.hasPrefix("s:") { return StickerStore.byId[value] != nil }
+        return key.hasPrefix("e:") && all.contains(where: { $0.0 == value })
+    }
+
+    static func quick(_ store: TypedStore) -> String {
+        if let key = store.string("quickReaction").flatMap(ChatReactionRules.canonical), known(key) { return key }
+        return ChatReactionRules.defaults[0]
+    }
+
+    static func top(_ store: TypedStore) -> [String] {
+        ChatReactionRules.top(quick: quick(store), use: store.string("reactionUse"), known: known)
+    }
+}
+
+/// Chips and grid tiles only need the first frame; avoid decoding hundreds of full animations.
+struct ReactionGlyph: View {
+    let key: String
+    let size: CGFloat
+
+    var body: some View {
+        let value = String(key.dropFirst(2))
+        Group {
+            if key.hasPrefix("s:"), let sticker = StickerStore.byId[value], let image = StickerImage.thumbnail(sticker) {
+                Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size)
+                    .accessibilityLabel(Text(sticker.code))
+            } else if key.hasPrefix("e:"), value.count == 1, ReactionCatalog.known(key) {
+                Text(value).font(.system(size: size))
+            } else {
+                Image(systemName: "questionmark.circle").font(.system(size: size)).foregroundColor(.secondary)
+            }
+        }
     }
 }

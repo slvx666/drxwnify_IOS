@@ -43,21 +43,16 @@ struct RootView: View {
         let _ = RenderCount.hit("root")
         content
             .onAppear {
-                updateThemeRoute()
                 runDebugScreen()
                 offerMonthReview()
             }
-            .onChange(of: tab) { _ in updateThemeRoute() }
-            .onChange(of: showPlayer) { _ in updateThemeRoute() }
-            .onReceive(ChromeState.shared.$chatOpen) { _ in updateThemeRoute() }
             .storyCover($monthStory)
             .background(EmptyView().sheet(isPresented: Binding(get: { env.debugSheet != nil }, set: { if !$0 { env.debugSheet = nil } })) {
                 AdaptiveNavigation { debugSheetContent }
                     .environmentObject(env).environmentObject(player).environmentObject(env.likes)
                     .environmentObject(env.downloads).environmentObject(env.friends).environmentObject(env.chats)
                     .modifier(GlobalSheets(level: 1))
-                    .preferredColorScheme(.dark)
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                    .modifier(ThemedRoot())
             })
             .onReceive(env.homeRequest) { _ in
                 showPlayer = false
@@ -90,14 +85,13 @@ struct RootView: View {
                 .environmentObject(env.friends)
                 .environmentObject(env.chats)
                 .modifier(GlobalSheets(level: 1))
-                .preferredColorScheme(.dark)
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                    .modifier(ThemedRoot())
             })
             // Отладочное меню трека и «в плейлист» — с корня, пока поверх не открыт другой лист.
             .modifier(GlobalSheets(level: 0))
             .background(EmptyView().sheet(item: Binding(get: { suggestions.replies.first }, set: { _ in })) { reply in
-                SuggestionReplySheet(reply: reply).preferredColorScheme(.dark)
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                SuggestionReplySheet(reply: reply)
+                    .modifier(ThemedRoot())
             })
             .onReceive(NotificationCenter.default.publisher(for: .accountLinked)) { notification in
                 guard let source = notification.object as? CatalogSource else { return }
@@ -108,7 +102,7 @@ struct RootView: View {
                     .environmentObject(env).environmentObject(player).environmentObject(env.likes)
                     .environmentObject(env.downloads).environmentObject(env.friends).environmentObject(env.chats)
                     .modifier(GlobalSheets(level: 1))
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                    .modifier(ThemedRoot())
             })
             .fullScreenCover(isPresented: $showPlayer) {
                 PlayerScreen()
@@ -118,8 +112,7 @@ struct RootView: View {
                     .environmentObject(env.downloads)
                     .environmentObject(env.friends)
                     .environmentObject(env.chats)
-                    .preferredColorScheme(.dark)
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                    .modifier(ThemedRoot())
             }
     }
 
@@ -141,16 +134,6 @@ struct RootView: View {
 
     private var classicContent: some View { tabs }
 
-    private func updateThemeRoute() {
-        if showPlayer {
-            ThemeScene.shared.route = "player"
-        } else if ChromeState.shared.chatOpen {
-            ThemeScene.shared.route = "chat"
-        } else {
-            ThemeScene.shared.route = tab == .library ? "library" : "home"
-        }
-    }
-
     /// `DRX_SCREEN`: `home|search|library`, `search:<запрос>`, `library:<фильтр>`, `player`, `queue`,
     /// `track:<id>`, `album:<id>`, `localalbum:<id|first>`, `artist:<id>`, `discography:<id>`, `playlist:<id>`, `settings`, `integrations`, `together`, `stats`, `history`,
     /// `recognition`, `recognitionhistory`, `cache`, `localfiles`, `import`, `soundcloudimport`, `alarm`, `youtube`, `sponsorblock`, `sources`, `spectrum`,
@@ -170,7 +153,8 @@ struct RootView: View {
 
     private func runDebugStep(_ raw: String) {
         let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
-        let key = parts[0], arg = parts.count > 1 ? parts[1] : ""
+        guard let key = parts.first else { return }
+        let arg = parts.count > 1 ? parts[1] : ""
         do {
             switch key {
             case "home": tab = .home
@@ -183,6 +167,40 @@ struct RootView: View {
             case "player": showPlayer = true
             case "resume": player.resume()
             case "pause": player.pause()
+            case "next": player.skipNext()
+            case "prev": player.skipPrevious()
+            case "like":
+                if let current = player.current { env.likes.toggle(current) }
+            case "theme":
+                let tparts = arg.split(separator: ":").map(String.init)
+                if let preset = tparts.first, let theme = AppTheme(rawValue: preset) {
+                    env.setTheme(theme)
+                }
+                if tparts.count > 1 {
+                    env.setThemeMode(tparts[1])
+                }
+            case "slider":
+                env.prefs.settings.set(PK.sliderStyle, arg.isEmpty ? "DEFAULT" : arg)
+            case "lyricsanim":
+                env.prefs.settings.set(PK.lyricsAnimationStyle, arg.isEmpty ? "FADE" : arg)
+            case "crossfade":
+                let on = arg != "0" && arg != "off"
+                env.prefs.settings.set(PK.crossfadeEnabled, on)
+                if let secs = Float(arg), secs >= 1 { env.prefs.settings.set(PK.crossfadeDurationFloat, secs) }
+            case "devchat":
+                if env.friends.profile == nil {
+                    env.friends.createProfile(name: "iOS QA Test")
+                }
+                env.debugSheet = "devchat"
+            case "senddev":
+                if env.friends.profile == nil {
+                    env.friends.createProfile(name: "iOS QA Test")
+                }
+                let text = arg.isEmpty ? "[QA TEST iOS 26.5] Проверка чата, доставки и темы Satanic." : arg
+                env.debugSheet = "devchat"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    env.chats.send(FriendsHub.developerPubkey, text: text)
+                }
             case "track": env.linkTarget = AppLinks.Target(kind: .track, id: arg, title: nil, by: nil)
             case "album": env.linkTarget = AppLinks.Target(kind: .album, id: arg, title: nil, by: nil)
             case "artist": env.linkTarget = AppLinks.Target(kind: .artist, id: arg, title: nil, by: nil)
@@ -206,6 +224,7 @@ struct RootView: View {
     @ViewBuilder private var debugSheetContent: some View {
         switch env.debugSheet ?? "" {
         case "settings": SettingsScreen()
+        case "appearance": AppearanceSettingsScreen(settings: env.prefs.settings)
         case "donate": DonateScreen()
         case "integrations": IntegrationsScreen(settings: env.prefs.settings)
         case "together": TogetherScreen()
@@ -231,6 +250,22 @@ struct RootView: View {
         case "listentogethersettings": ListenTogetherSettingsScreen(settings: env.prefs.settings)
         case "sponsorblock": SponsorBlockSettingsScreen(settings: env.prefs.settings)
         case "sources": MusicSourcesScreen()
+        case "backup": BackupScreen()
+        case "equalizer": EqualizerSheet().environmentObject(player)
+        case "playersettings": PlayerSettingsScreen(settings: env.prefs.settings)
+        case "contentsettings": ContentSettingsScreen(settings: env.prefs.settings)
+        case "storage": StorageSettingsScreen()
+        case "about": AboutScreen()
+        case "changelog": ChangelogScreen()
+        case "ai": AiSettingsScreen(settings: env.prefs.settings)
+        case "proxy": ProxySettingsScreen(settings: env.prefs.settings)
+        case "devchat": ChatScreen(peer: FriendsHub.developerPubkey)
+        case "vkexclusions":
+            if let choices = env.spotify.vkCatalog?.choices {
+                VkExclusionsScreen(choices: choices)
+            } else {
+                Text(L("vk_exclusions_empty"))
+            }
         case "spectrum": SpectrumSheet(track: player.current ?? Track(
             id: "mfb:debug", catalogId: nil, title: "Debug track", artists: [Track.Artist(id: nil, name: "Debug")],
             albumId: nil, albumName: nil, durationMs: 180_000, artworkUrl: nil))
@@ -260,15 +295,15 @@ struct RootView: View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             TabView(selection: $tab) {
-                Tab(L("home"), systemImage: "house.fill", value: AppTab.home) {
-                    tabPage(HomeScreen().barsOnSwipe())
-                }
+                Tab(value: AppTab.home) {
+                    tabPage(HomeScreen().barsOnSwipe(), route: .home)
+                } label: { tabLabel(.home) }
                 Tab(L("search"), systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
                     tabPage(SearchScreen())
                 }
-                Tab(L("filter_library"), systemImage: "music.note.list", value: AppTab.library) {
-                    tabPage(LibraryScreen().barsOnSwipe())
-                }
+                Tab(value: AppTab.library) {
+                    tabPage(LibraryScreen().barsOnSwipe(), route: .library)
+                } label: { tabLabel(.library) }
             }
         } else {
             classicTabs
@@ -278,23 +313,37 @@ struct RootView: View {
         #endif
     }
 
+    private func tabLabel(_ id: AppTab) -> some View {
+        let home = id == .home
+        let theme = AppTheme.current
+        return Label {
+            Text(L(home ? "home" : "filter_library"))
+        } icon: {
+            if let icon = theme.tabIcon(home: home, selected: tab == id) {
+                Image(icon).renderingMode(.template)
+            } else {
+                Image(systemName: home ? "house.fill" : "music.note.list")
+            }
+        }
+    }
+
     private var classicTabs: some View {
         TabView(selection: $tab) {
-            tabPage(HomeScreen().barsOnSwipe())
-                .tabItem { Label(L("home"), systemImage: "house.fill") }
+            tabPage(HomeScreen().barsOnSwipe(), route: .home)
+                .tabItem { tabLabel(.home) }
                 .tag(AppTab.home)
             tabPage(SearchScreen())
                 .tabItem { Label(L("search"), systemImage: "magnifyingglass") }
                 .tag(AppTab.search)
-            tabPage(LibraryScreen().barsOnSwipe())
-                .tabItem { Label(L("filter_library"), systemImage: "music.note.list") }
+            tabPage(LibraryScreen().barsOnSwipe(), route: .library)
+                .tabItem { tabLabel(.library) }
                 .tag(AppTab.library)
         }
     }
 
-    private func tabPage<Content: View>(_ content: Content) -> some View {
+    private func tabPage<Content: View>(_ content: Content, route: ThemeRoute = .home) -> some View {
         // Фон экрана — цвет темы: иначе под строкой поиска, фишками и т. п. просвечивает системный чёрный.
-        AdaptiveNavigation { content.background(AppTheme.rowBackground.ignoresSafeArea()) }
+        AdaptiveNavigation { content.background(ThemeBackdrop(route)) }
             .safeAreaInset(edge: .bottom) {
                 if !AdaptiveOS.isLiquidGlass { ClassicMiniPlayer(showPlayer: $showPlayer) }
             }
@@ -608,8 +657,7 @@ struct GlobalSheets: ViewModifier {
                     .environmentObject(player)
                     .environmentObject(env.likes)
                     .environmentObject(env.downloads)
-                    .preferredColorScheme(.dark)
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                    .modifier(ThemedRoot())
                     .modifier(MediumSheet())
             })
             #endif
@@ -618,8 +666,7 @@ struct GlobalSheets: ViewModifier {
                 AddToPlaylistSheet(batch: batch)
                     .environmentObject(env)
                     .environmentObject(env.downloads)
-                    .preferredColorScheme(.dark)
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                    .modifier(ThemedRoot())
             })
     }
 }

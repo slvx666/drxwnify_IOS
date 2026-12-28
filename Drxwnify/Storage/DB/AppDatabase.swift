@@ -24,7 +24,7 @@ final class AppDatabase: ObservableObject {
     /// Меняется при подмене файла базы (восстановление из копии): экраны перечитывают данные.
     @Published private(set) var generation = 0
 
-    private(set) var pool: DatabasePool
+    let pool: DatabasePool
     let url: URL
 
     static var defaultURL: URL {
@@ -76,7 +76,8 @@ final class AppDatabase: ObservableObject {
         }
         return try queue.read { db in
             let version = try Int.fetchOne(db, sql: "PRAGMA user_version") ?? 0
-            guard try db.tableExists("song") else { throw DatabaseError2.notSongDatabase }
+            guard try db.tableExists("song"),
+                  try String.fetchOne(db, sql: "PRAGMA quick_check") == "ok" else { throw DatabaseError2.notSongDatabase }
             var counts: [String: Int] = [:]
             for table in ["song", "artist", "album", "playlist", "playlist_song_map", "event", "lyrics"] {
                 if try db.tableExists(table) {
@@ -105,29 +106,22 @@ final class AppDatabase: ObservableObject {
         }
     }
 
-    /// Подменяет файл базы файлом из копии. Старая база удаляется.
+    /// SQLite takes a consistent snapshot even when the player writes to the WAL.
+    func snapshot(to destination: URL) throws {
+        let copy = try DatabaseQueue(path: destination.path)
+        defer { try? copy.close() }
+        try pool.backup(to: copy)
+    }
+
+    /// The SQLite backup transaction replaces all pages or rolls back. Keep the same
+    /// DatabasePool so readers and long-lived services cannot retain a closed database.
     func replace(withFileAt newURL: URL) throws {
         let info = try Self.inspect(newURL)
-        if info.version < Self.schemaVersion { throw DatabaseError2.schemaTooOld(info.version) }
-
-        let fm = FileManager.default
-        let backupURL = url.appendingPathExtension("old")
-        try? pool.close()
-        try? fm.removeItem(at: backupURL)
-        try? fm.moveItem(at: url, to: backupURL)
-        for suffix in ["-wal", "-shm"] { try? fm.removeItem(atPath: url.path + suffix) }
-        do {
-            try fm.moveItem(at: newURL, to: url)
-            pool = try Self.open(url)
-            try? fm.removeItem(at: backupURL)
-        } catch {
-            // Не получилось — возвращаем прежнюю базу.
-            try? fm.removeItem(at: url)
-            for suffix in ["-wal", "-shm"] { try? fm.removeItem(atPath: url.path + suffix) }
-            try? fm.moveItem(at: backupURL, to: url)
-            pool = try Self.open(url)
-            throw error
-        }
+        guard info.version >= Self.schemaVersion else { throw DatabaseError2.schemaTooOld(info.version) }
+        let source = try DatabaseQueue(path: newURL.path)
+        defer { try? source.close() }
+        try source.backup(to: pool)
+        pool.invalidateReadOnlyConnections()
         DispatchQueue.main.async { self.generation += 1 }
     }
 }

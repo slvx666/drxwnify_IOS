@@ -24,7 +24,7 @@ private struct HomeContent: View {
     @StateObject private var model = HomeModel()
     @State private var openFriend: String?
 
-    private var spotifyLinked: Bool { !(settings.get(PK.spotifySpDc) ?? "").isEmpty }
+    @EnvironmentObject private var downloads: DownloadManager
     private var data: HomeFeedData? { feed.feed }
 
     var body: some View {
@@ -51,29 +51,38 @@ private struct HomeContent: View {
     }
 
     private var isEmpty: Bool {
-        (model.forYou ?? []).isEmpty && model.starter == nil && model.spotifySections.isEmpty && model.newReleases.isEmpty &&
-            (data?.similar ?? []).isEmpty && (data?.genreRows ?? []).isEmpty && (data?.unheardAlbums ?? []).isEmpty &&
-            (model.newcomer || !Concerts.isEnabled)
+        if model.newcomer { return model.starter?.isEmpty ?? true }
+        return (model.forYou ?? []).isEmpty && model.spotifySections.isEmpty && model.newReleases.isEmpty &&
+            (data?.similar ?? []).isEmpty && (data?.genreRows ?? []).isEmpty && (data?.unheardAlbums ?? []).isEmpty
     }
 
     @ViewBuilder private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "music.note.house").font(.system(size: 40)).foregroundColor(.secondary)
-            if model.loading {
-                Text(L("home_empty_loading")).foregroundColor(.secondary)
-                Text(L("home_empty_loading_hint")).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
-                ProgressView()
-            } else {
-                Text(L("home_empty_title")).foregroundColor(.secondary)
-                Button(L("retry")) { model.load(env, force: true) }
-            }
-            if !spotifyLinked {
-                NavigationLink(destination: SettingsScreen()) { Text(L("home_empty_connect_spotify")) }
+        let saved = downloads.downloadedTracks()
+        if !saved.isEmpty {
+            section(L("offline"), link: AnyView(LocalTrackListScreen(kind: .downloaded))) {
+                ForEach(0..<min(saved.count, 5), id: \.self) { index in
+                    TrackRow(track: saved[index], context: saved, index: index, queueTitle: L("offline"))
+                        .padding(.horizontal, 16)
+                }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
-        .padding(.top, 40)
+        if model.loading {
+            if saved.isEmpty {
+                section(L("for_you")) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                        ForEach(0..<6, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.09)).aspectRatio(1, contentMode: .fit)
+                        }
+                    }.padding(.horizontal, 16).accessibilityHidden(true)
+                }
+            }
+            ProgressView(L("home_empty_loading")).frame(maxWidth: .infinity)
+        } else {
+            VStack(spacing: 10) {
+                Text(L(saved.isEmpty ? "home_empty_title" : "ios_no_recommendations")).foregroundColor(.secondary)
+                Button(L("retry")) { model.load(env, force: true) }.buttonStyle(.bordered)
+            }.frame(maxWidth: .infinity).padding()
+        }
     }
 
     @ViewBuilder private var sections: some View {
@@ -165,6 +174,7 @@ private struct HomeContent: View {
                                         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
+                if AppTheme.current == .satanic { SatanicOrnament("header_decoration").frame(width: 22, height: 28) }
                 if let artistId = artistId {
                     NavigationLink(destination: SpotifyArtistScreen(artistId: artistId, name: "")) {
                         ArtworkView(url: image, size: 36, circle: true, placeholderSymbol: "person.fill")
@@ -177,13 +187,13 @@ private struct HomeContent: View {
                     if let link = link {
                         NavigationLink(destination: link) {
                             HStack(spacing: 5) {
-                                Text(title).font(.title3.weight(.bold)).foregroundColor(.accentColor).lineLimit(2)
+                                ThemeHeading(title: title)
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
                             }
                         }
                         .buttonStyle(PlainButtonStyle())
                     } else {
-                        Text(title).font(.title3.weight(.bold)).foregroundColor(.accentColor).lineLimit(2)
+                        ThemeHeading(title: title)
                     }
                 }
             }
@@ -355,7 +365,9 @@ struct ForYouGrid: View {
 
     private func makePages() -> [[Cell]] {
         var cells: [Cell] = tracks.prefix(ForYouRecommender.target).map { .track($0) }
-        cells.insert(.dice, at: min(8, cells.count))
+        if AppEnvironment.shared.prefs.settings.get(PK.showPlayRandomButton) ?? true {
+            cells.insert(.dice, at: min(8, cells.count))
+        }
         return stride(from: 0, to: cells.count, by: 9).map { Array(cells[$0..<min(cells.count, $0 + 9)]) }
     }
 

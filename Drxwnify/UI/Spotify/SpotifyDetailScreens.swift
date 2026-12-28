@@ -24,11 +24,15 @@ struct SpotifyPlaylistScreen: View {
 
     var body: some View {
         SelectableTrackList {
+            let totalMs = tracks.items.reduce(0) { $0 + max(0, $1.track.durationMs) }
+            let detailText = [tracks.total > 0 ? LPlural("n_song", tracks.total) : nil,
+                              totalMs > 0 ? formatDuration(ms: totalMs) : nil]
+                .compactMap { $0 }.joined(separator: " · ")
             SpotifyHeader(
                 imageUrl: info.value?.images.best(minWidth: 300) ?? imageUrl,
                 title: info.value?.name ?? name,
                 subtitle: info.value?.owner?.displayName,
-                detail: tracks.total > 0 ? LPlural("n_song", tracks.total) : nil
+                detail: detailText.isEmpty ? nil : detailText
             )
             PlayShuffleRow(tracks: shown.map { $0.track }, queueTitle: info.value?.name ?? name)
             if !tracks.items.isEmpty {
@@ -228,7 +232,10 @@ struct SpotifyAlbumScreen: View {
                         .padding(.bottom, 6)
                     Text(album.name).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
                     AlbumArtistsLine(artists: album.artists)
-                    Text([album.typeTitle, album.fullDate, !tracks.isEmpty ? LPlural("n_song", tracks.count) : nil]
+                    let totalMs = tracks.reduce(0) { $0 + max(0, $1.durationMs) }
+                    Text([album.typeTitle, album.fullDate,
+                          !tracks.isEmpty ? LPlural("n_song", tracks.count) : nil,
+                          totalMs > 0 ? formatDuration(ms: totalMs) : nil]
                             .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -322,19 +329,26 @@ struct SpotifyArtistScreen: View {
                     actions(page)
                     stats(page)
                     if !page.top.isEmpty {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(L("artist_top_tracks"))
-                                .font(.title3.weight(.bold))
-                                .foregroundColor(.accentColor)
-                            Spacer()
-                            Button {
-                                showDiscography = true
-                            } label: {
-                                Text(L("show_more"))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(.accentColor)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if AppTheme.current == .satanic {
+                                SatanicOrnament("section_divider")
+                                    .frame(height: 10)
+                                    .opacity(0.65)
                             }
-                            .buttonStyle(PlainButtonStyle())
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(L("artist_top_tracks"))
+                                    .font(AppTheme.current.heading(L("artist_top_tracks"), size: 22, relativeTo: .title3))
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                                Button {
+                                    showDiscography = true
+                                } label: {
+                                    Text(L("show_more"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(.accentColor)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
                         }
                         .padding(.top, 14)
                         .listRowBackground(Color.clear)
@@ -428,10 +442,17 @@ struct SpotifyArtistScreen: View {
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text).font(.title3.weight(.bold)).foregroundColor(.accentColor)
-            .padding(.top, 14)
-            .listRowBackground(Color.clear)
-            .listRowSeparatorHiddenCompat()
+        VStack(alignment: .leading, spacing: 6) {
+            if AppTheme.current == .satanic {
+                SatanicOrnament("section_divider")
+                    .frame(height: 10)
+                    .opacity(0.65)
+            }
+            Text(text).font(AppTheme.current.heading(text, size: 22, relativeTo: .title3)).foregroundColor(.accentColor)
+        }
+        .padding(.top, 14)
+        .listRowBackground(Color.clear)
+        .listRowSeparatorHiddenCompat()
     }
 
     /// «Вы подписаны / Подписаться», «Радио», круглые «Перемешать» и «Играть» — как на Android.
@@ -618,7 +639,8 @@ struct ArtistHero: View {
                 .init(color: AppTheme.rowBackground, location: 1),
             ]), startPoint: .top, endPoint: .bottom)
                 .frame(width: w, height: h)
-            Text(title).font(.system(size: UIMetrics.isNarrow ? 30 : 36, weight: .bold))
+            Text(title)
+                .font(AppTheme.current.heading(title, size: UIMetrics.isNarrow ? 30 : 36, relativeTo: .largeTitle))
                 .lineLimit(2).minimumScaleFactor(0.6)
                 .padding(.horizontal, 16).padding(.bottom, 4)
         }
@@ -715,7 +737,7 @@ struct AlbumButtonsRow: View {
                 .buttonStyle(PlainButtonStyle())
             }
             Button(action: toggleSaved) {
-                Image(systemName: saved == true ? "heart.fill" : "heart").font(.system(size: 22))
+                ThemeLikeIcon(liked: saved == true, size: 22)
                     .foregroundColor(saved == true ? .accentColor : .primary)
                     .frame(width: 44, height: 44)
             }

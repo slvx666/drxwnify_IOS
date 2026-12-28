@@ -24,6 +24,8 @@ struct PlayerScreen: View {
     @State private var seekHint: Int?
     @State private var showVolumeBar = false
     @State private var showArtists = false
+    @State private var coverAngle: Double = 0
+    private let spinTimer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
         // Пункт 0б: обложка (или текст) занимает только оставшееся место, поэтому нижний ряд виден на любом экране,
@@ -58,7 +60,7 @@ struct PlayerScreen: View {
         .padding(.horizontal, compact ? 16 : 24)
         .padding(.bottom, compact ? 4 : 8)
         .cappedDynamicType()
-        .background(AppTheme.rowBackground.ignoresSafeArea())
+        .background(playerBackground)
         .sheet(isPresented: $showQueue) {
             QueueScreen()
                 .environmentObject(env)
@@ -88,7 +90,7 @@ struct PlayerScreen: View {
             .listMiniPlayerSpace()
             .navigationTitle(L("artists"))
             .modifier(MediumSheet())
-            .modifier(ThemedRoot(theme: AppTheme.current))
+            .modifier(ThemedRoot())
         })
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
             ShareSheet(items: shareItems ?? [])
@@ -98,7 +100,7 @@ struct PlayerScreen: View {
                 SendTracksSheet(tracks: [t], addToPlaylist: { open(nil) { env.addToPlaylist = TrackBatch(tracks: [t]) } })
                     .environmentObject(env).environmentObject(downloads)
                     .modifier(MediumSheet())
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+                    .modifier(ThemedRoot())
             }
         })
         .overlay(showSleep ? SleepTimerDialog(isPresented: $showSleep).environmentObject(player) : nil)
@@ -151,7 +153,7 @@ struct PlayerScreen: View {
             }
             Spacer()
             VStack(spacing: 2) {
-                Text(L("now_playing")).font(.headline)
+                Text(L("now_playing")).font(AppTheme.current.heading(L("now_playing"), size: 19, relativeTo: .headline))
                 if let album = player.current?.albumName, !album.isEmpty {
                     Text(album).font(.subheadline).lineLimit(1)
                         .onTapGesture { openAlbum() }
@@ -179,31 +181,141 @@ struct PlayerScreen: View {
         })
     }
 
+    private var sliderStyle: String {
+        env.prefs.settings.get(PK.sliderStyle) ?? (AppTheme.current == .satanic ? "RING" : "DEFAULT")
+    }
+    private var isRingCover: Bool {
+        sliderStyle == "RING"
+    }
+    private var isCircularCover: Bool {
+        isRingCover || AppTheme.current == .satanic
+    }
+    private var playerBackgroundStyle: String {
+        env.prefs.settings.get(PK.playerBackgroundStyle) ?? "DEFAULT"
+    }
+    private var ringCoverSpin: Bool {
+        env.prefs.settings.get(PK.ringCoverSpin) ?? true
+    }
+    private var hidePlayerThumbnail: Bool {
+        env.prefs.settings.get(PK.hidePlayerThumbnail) ?? false
+    }
+    private var cropAlbumArt: Bool {
+        env.prefs.settings.get(PK.cropAlbumArt) ?? false
+    }
+    private var swipeThumbnail: Bool {
+        env.prefs.settings.get(PK.swipeThumbnail) ?? true
+    }
+    private var playerButtonsStyle: String {
+        env.prefs.settings.get(PK.playerButtonsStyle) ?? "DEFAULT"
+    }
+    private var primaryButtonFill: Color {
+        switch playerButtonsStyle {
+        case "TERTIARY": return Color.secondary.opacity(0.32)
+        default: return AppTheme.current.accent ?? Color.primary
+        }
+    }
+    private var primaryButtonInk: Color {
+        switch playerButtonsStyle {
+        case "TERTIARY": return .primary
+        default: return LibraryAccent.onColorForButton
+        }
+    }
+
+    @ViewBuilder private var playerBackground: some View {
+        switch playerBackgroundStyle {
+        case "BLUR":
+            ZStack {
+                AppTheme.rowBackground
+                if let url = SpotifyImageCDN.large(player.current?.artworkUrl) {
+                    ArtworkView(url: url, size: max(UIMetrics.width, UIMetrics.height) * 1.15, cornerRadius: 0)
+                        .blur(radius: 42)
+                        .opacity(0.65)
+                }
+                Color.black.opacity(AppTheme.current.shade == .night ? 0.35 : 0.12)
+            }
+            .ignoresSafeArea()
+        case "GRADIENT":
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        (AppTheme.current.accent ?? Color.accentColor).opacity(0.32),
+                        AppTheme.cardBackground ?? AppTheme.rowBackground,
+                        AppTheme.rowBackground,
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .ignoresSafeArea()
+        default:
+            ThemeBackdrop(.player)
+        }
+    }
+
     // MARK: - Обложка
 
     private func artwork(side: CGFloat) -> some View {
-        ArtworkView(url: SpotifyImageCDN.large(player.current?.artworkUrl), size: side, cornerRadius: compact ? 12 : 16)
-            .shadow(color: Color.black.opacity(0.35), radius: 16, y: 8)
+        let coverSide = isRingCover ? side * 0.88 : (isCircularCover ? side * 0.90 : side)
+        let ringSide = isRingCover ? coverSide + 18 : coverSide
+        return ZStack {
+            Group {
+                if hidePlayerThumbnail {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: isCircularCover ? coverSide / 2 : (compact ? 12 : 16), style: .continuous)
+                            .fill((AppTheme.current.accent ?? Color.accentColor).opacity(0.16))
+                        Image(systemName: "music.note")
+                            .font(.system(size: coverSide * 0.34, weight: .light))
+                            .foregroundColor(AppTheme.current.accent ?? .primary)
+                    }
+                    .frame(width: coverSide, height: coverSide)
+                } else {
+                    ArtworkView(
+                        url: SpotifyImageCDN.large(player.current?.artworkUrl),
+                        size: coverSide,
+                        cornerRadius: isCircularCover ? coverSide / 2 : (compact ? 12 : 16),
+                        circle: isCircularCover,
+                        crop: isCircularCover || cropAlbumArt
+                    )
+                }
+            }
+            .rotationEffect(.degrees(isCircularCover && ringCoverSpin ? coverAngle : 0))
+            .shadow(color: Color.black.opacity(0.4), radius: 16, y: 8)
             .id(player.current?.artworkUrl ?? "")
-            .overlay(seekOverlay(side))
-            .gesture(DragGesture(minimumDistance: 30).onEnded { g in
-                guard abs(g.translation.width) > abs(g.translation.height) else { return }
-                if g.translation.width < -50 { player.skipNext() }
-                if g.translation.width > 50 { player.skipPrevious() }
+            .overlay(seekOverlay(coverSide))
+            .gesture(DragGesture(minimumDistance: max(18, CGFloat(85 - Double(env.prefs.settings.get(PK.swipeSensitivity) ?? 0.73) * 55))).onEnded { g in
+                guard swipeThumbnail, abs(g.translation.width) > abs(g.translation.height) else { return }
+                let threshold = max(24, CGFloat(90 - Double(env.prefs.settings.get(PK.swipeSensitivity) ?? 0.73) * 55))
+                if g.translation.width < -threshold { player.skipNext() }
+                if g.translation.width > threshold { player.skipPrevious() }
             })
+            .onReceive(spinTimer) { _ in
+                if isCircularCover && ringCoverSpin && player.isPlaying && !showLyrics {
+                    coverAngle = (coverAngle + 0.35).truncatingRemainder(dividingBy: 360)
+                }
+            }
             // Как на Android: тап по левому/правому краю — перемотка на 5 с; тап по середине — обложка крупно.
             .overlay(HStack(spacing: 0) {
-                Color.clear.contentShape(Rectangle()).frame(width: side * 0.3)
+                Color.clear.contentShape(Rectangle()).frame(width: coverSide * 0.3)
                     .onTapGesture { seek(-5) }
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture { showCover = true }
-                Color.clear.contentShape(Rectangle()).frame(width: side * 0.3)
+                Color.clear.contentShape(Rectangle()).frame(width: coverSide * 0.3)
                     .onTapGesture { seek(5) }
             })
-            .sheet(isPresented: $showCover) {
-                CoverViewer(url: SpotifyImageCDN.large(player.current?.artworkUrl), title: player.current?.title ?? "cover")
-                    .modifier(ThemedRoot(theme: AppTheme.current))
+            if AppTheme.current == .satanic {
+                SatanicOrnament("album_frame")
+                    .frame(width: coverSide * 1.13, height: coverSide * 1.13)
+                    .allowsHitTesting(false)
             }
+            if isRingCover {
+                RingProgressOverlay(clock: player.clock, scrub: $scrub, diameter: ringSide)
+            }
+        }
+        .frame(width: side, height: side)
+        .sheet(isPresented: $showCover) {
+            CoverViewer(url: SpotifyImageCDN.large(player.current?.artworkUrl), title: player.current?.title ?? "cover")
+                .modifier(ThemedRoot())
+        }
     }
 
     @ViewBuilder private func seekOverlay(_ side: CGFloat) -> some View {
@@ -219,9 +331,13 @@ struct PlayerScreen: View {
     }
 
     private func seek(_ delta: Int) {
-        player.seek(to: max(0, min(player.duration, player.position + Double(delta))))
+        let cumulative = env.prefs.settings.get(PK.seekExtraSeconds) ?? false
+        let current = seekHint ?? 0
+        let sameDirection = (current > 0) == (delta > 0)
+        let step = (cumulative && sameDirection && current != 0) ? (delta > 0 ? delta + 5 : delta - 5) : delta
+        player.seek(to: max(0, min(player.duration, player.position + Double(step))))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation { seekHint = (seekHint ?? 0) * (seekHint.map { ($0 > 0) == (delta > 0) } == true ? 1 : 0) + delta }
+        withAnimation { seekHint = (sameDirection ? current : 0) + step }
         let mark = seekHint
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { if seekHint == mark { withAnimation { seekHint = nil } } }
     }
@@ -264,13 +380,13 @@ struct PlayerScreen: View {
             VStack(alignment: .leading, spacing: tiny ? 2 : 4) {
                 // Тап по названию — альбом, по исполнителю — его страница (как на Android); долгое нажатие — копировать.
                 Text(player.current?.title ?? "")
-                    .font((tiny ? Font.headline : Font.title3).weight(.bold))
+                    .font(AppTheme.current.heading(player.current?.title ?? "", size: tiny ? 20 : 26, relativeTo: tiny ? .headline : .title3))
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .onTapGesture { openAlbum() }
                     .onLongPressGesture { copy(player.current?.title) }
                 Text(player.current?.artistNames ?? "")
-                    .font(tiny ? .subheadline : .body)
-                    .foregroundColor(.secondary)
+                    .font(tiny ? .subheadline : AppTheme.current.secondaryFont)
+                    .foregroundColor(AppTheme.current.softInk)
                     .lineLimit(1)
                     .onTapGesture { openArtist() }
                     .onLongPressGesture { copy(player.current?.artistNames) }
@@ -278,14 +394,25 @@ struct PlayerScreen: View {
             Spacer(minLength: 0)
             roundButton("arrowshape.turn.up.right", action: share)
             downloadButton
-            Button(action: toggleLike) {
-                Image(systemName: isLiked ? "heart.fill" : "heart")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: squareSide, height: squareSide)
-                    .foregroundColor(isLiked ? .red : .primary)
-                    .adaptiveGlassRect(cornerRadius: 14, classicFill: Color.secondary.opacity(0.2))
+            if AppTheme.current == .satanic {
+                Button(action: toggleLike) {
+                    ThemeLikeIcon(liked: isLiked, size: 32)
+                        .frame(width: squareSide + 4, height: squareSide + 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .accessibilityLabel(Text(L("like")))
+                .accessibilityAddTraits(isLiked ? .isSelected : [])
+            } else {
+                Button(action: toggleLike) {
+                    ThemeLikeIcon(liked: isLiked, size: 19)
+                        .frame(width: squareSide, height: squareSide)
+                        .adaptiveGlassRect(cornerRadius: 14, classicFill: Color.secondary.opacity(0.2))
+                }
+                .buttonStyle(PlainButtonStyle())
+                .accessibilityLabel(Text(L("like")))
+                .accessibilityAddTraits(isLiked ? .isSelected : [])
             }
-            .buttonStyle(PlainButtonStyle())
         }
     }
 
@@ -349,12 +476,54 @@ struct PlayerScreen: View {
     // MARK: - Ползунок
 
     private var slider: some View {
-        PositionSlider(clock: player.clock, scrub: $scrub)
+        PositionSlider(clock: player.clock, scrub: $scrub, style: sliderStyle)
+            .overlay(SatanicOrnament("progress_decoration").frame(height: 15).offset(y: -5), alignment: .top)
     }
 
     // MARK: - Управление
 
-    private var controls: some View {
+    @ViewBuilder private var controls: some View {
+        if AppTheme.current == .satanic {
+            ritualControls
+        } else {
+            standardControls
+        }
+    }
+
+    private var ritualControls: some View {
+        HStack(spacing: compact ? 28 : 36) {
+            Button(action: player.skipPrevious) {
+                Image(systemName: "backward.end.fill").font(.title3)
+                    .frame(width: controlHeight, height: controlHeight)
+                    .overlay(SatanicOrnament("control_button_frame"))
+            }
+            .accessibilityLabel(Text(L("previous")))
+            Button(action: player.togglePlayPause) {
+                ZStack {
+                    SatanicOrnament("play_button_frame")
+                    if player.isLoading {
+                        ProgressView().tint(AppTheme.current.ink)
+                    } else {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.title2)
+                    }
+                }
+                .frame(width: controlHeight + 15, height: controlHeight + 15)
+                .contentShape(Circle())
+            }
+            .accessibilityLabel(Text(L(player.isPlaying ? "pause" : "play")))
+            Button(action: player.skipNext) {
+                Image(systemName: "forward.end.fill").font(.title3)
+                    .frame(width: controlHeight, height: controlHeight)
+                    .overlay(SatanicOrnament("control_button_frame"))
+            }
+            .accessibilityLabel(Text(L("next")))
+            .disabled(!player.hasNext)
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(AppTheme.current.ink)
+    }
+
+    private var standardControls: some View {
         AdaptiveGlassContainer(spacing: compact ? 10 : 12) {
         HStack(spacing: compact ? 10 : 12) {
             Button(action: player.skipPrevious) {
@@ -375,8 +544,8 @@ struct PlayerScreen: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: controlHeight)
-                .foregroundColor(.black)
-                .background(Color.white)
+                .foregroundColor(primaryButtonInk)
+                .background(primaryButtonFill)
                 .clipShape(RoundedRectangle(cornerRadius: player.isPlaying ? controlHeight * 0.32 : controlHeight / 2, style: .continuous))
                 .animation(.easeInOut(duration: 0.2), value: player.isPlaying)
             }
@@ -394,17 +563,22 @@ struct PlayerScreen: View {
     }
 
     /// Откуда идёт звук и в каком качестве; при ошибке — её текст.
+    private var sampleRateLabel: String? {
+        player.sampleRateHz.map { String(format: "%g kHz", $0 / 1000) }
+    }
+
     private var qualityLine: some View {
         Group {
             if let error = player.errorText {
                 Text(error).foregroundColor(.red)
             } else if player.servingLocal, let s = player.servingStream {
-                Text([L("ios_downloaded"), s.codecs.hasPrefix("mp4a") ? "AAC" : s.codecs.uppercased(), s.bitrate > 0 ? "\(s.bitrate / 1000) kbps" : nil]
+                let codec = displayCodec(s)
+                Text([L("ios_downloaded"), codec, sampleRateLabel, s.bitrate > 0 ? "\(s.bitrate / 1000) kbps" : nil]
                         .compactMap { $0 }.joined(separator: " · "))
                     .foregroundColor(.secondary)
             } else if let m = player.serving, let s = player.servingStream {
                 HStack(spacing: 4) {
-                    qualityText(kbps: s.bitrate / 1000, codec: s.codecs.hasPrefix("mp4a") ? "AAC" : s.codecs.uppercased(), source: m.provider.displayName)
+                    qualityText(kbps: s.bitrate / 1000, codec: displayCodec(s), source: m.provider.displayName)
                     if let catId = player.current?.catalogId, SourceUpgrades.hasUpgrade(for: catId) {
                         Text("↑").font(.caption.weight(.bold)).foregroundColor(.green)
                     }
@@ -421,12 +595,32 @@ struct PlayerScreen: View {
         .onTapGesture { if player.current != nil { showSources = true } }
     }
 
-    /// Как на Android: «320 kbps · MP3 · VK», битрейт зелёным от 256 kbps.
-    private func qualityText(kbps: Int, codec: String, source: String) -> Text {
-        // Битрейт ещё меряется (источник его не сообщил) — пока без числа, а не «0 kbps».
-        guard kbps > 0 else { return Text("\(codec) · \(source)").foregroundColor(.secondary) }
+    private func displayCodec(_ s: AudioStream) -> String? {
+        let raw = s.codecs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.isEmpty {
+            if raw.lowercased().hasPrefix("mp4a") { return "AAC" }
+            if raw.lowercased().hasPrefix("opus") { return "OPUS" }
+            return raw.uppercased()
+        }
+        let mime = s.mimeType.lowercased()
+        if mime.contains("mpeg") && !mime.contains("mpegurl") { return "MP3" }
+        if mime.contains("flac") { return "FLAC" }
+        if mime.contains("mp4") || mime.contains("aac") { return "AAC" }
+        if mime.contains("ogg") || mime.contains("opus") { return "OPUS" }
+        if s.isHLS || mime.contains("mpegurl") { return "HLS" }
+        let ext = s.url.pathExtension.lowercased()
+        if ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"].contains(ext) {
+            return ext == "m4a" ? "AAC" : ext.uppercased()
+        }
+        return nil
+    }
+
+    /// Как на Android: «320 kbps · MP3 · VK», битрейт зелёным от 256 kbps, без пустых точек.
+    private func qualityText(kbps: Int, codec: String?, source: String) -> Text {
+        let tail = [codec, sampleRateLabel, source].compactMap { ($0?.isEmpty == false) ? $0 : nil }.joined(separator: " · ")
+        guard kbps > 0 else { return Text(tail).foregroundColor(.secondary) }
         let rate = Text("\(kbps) kbps").foregroundColor(kbps >= 256 ? .green : .secondary)
-        return rate + Text(" · \(codec) · \(source)").foregroundColor(.secondary)
+        return rate + Text(tail.isEmpty ? "" : " · \(tail)").foregroundColor(.secondary)
     }
 
     // MARK: - Нижний ряд (как свёрнутая очередь на Android)
@@ -566,20 +760,133 @@ struct CoverViewer: View {
     }
 }
 
-/// Ползунок и время: следит за `PlaybackClock`, так что дважды в секунду перерисовывается только он.
-private struct PositionSlider: View {
+/// Интерактивный кольцевой прогресс вокруг круглой обложки (Android `SliderStyle.RING`).
+private struct RingProgressOverlay: View {
     @ObservedObject var clock: PlaybackClock
     @Binding var scrub: Double?
+    let diameter: CGFloat
     @EnvironmentObject private var player: PlayerController
 
     var body: some View {
         let total = max(player.duration, 1)
-        return VStack(spacing: 2) {
-            Slider(value: Binding(get: { min(scrub ?? clock.position, total) }, set: { scrub = $0 }), in: 0...total) { editing in
-                if !editing, let s = scrub {
-                    player.seek(to: s)
-                    // Держим значение, пока плеер не доложит новую позицию.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scrub = nil }
+        let progress = CGFloat(min(1, max(0, (scrub ?? clock.position) / total)))
+        let radius = diameter / 2
+        let angle = -Double.pi / 2 + Double(progress) * 2 * Double.pi
+        let thumbX = radius + cos(angle) * radius
+        let thumbY = radius + sin(angle) * radius
+        let accent = AppTheme.current.accent ?? Color.accentColor
+        ZStack {
+            Circle()
+                .stroke(AppTheme.current.ink.opacity(0.22), lineWidth: 2)
+                .frame(width: diameter, height: diameter)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .frame(width: diameter, height: diameter)
+            Circle()
+                .fill(accent)
+                .frame(width: 11, height: 11)
+                .position(x: thumbX, y: thumbY)
+                .shadow(color: Color.black.opacity(0.45), radius: 3)
+        }
+        .frame(width: diameter, height: diameter)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Ползунок и время: следит за `PlaybackClock`, так что дважды в секунду перерисовывается только он.
+/// Поддерживает стили Android: `DEFAULT`, `SLIM`, `WAVY`, `WAVEFORM`, `RING`.
+private struct PositionSlider: View {
+    @ObservedObject var clock: PlaybackClock
+    @Binding var scrub: Double?
+    var style: String = "DEFAULT"
+    @EnvironmentObject private var player: PlayerController
+
+    private var timeFont: Font {
+        let t = AppTheme.current
+        if t == .satanic || t == .gothic {
+            return .custom("CormorantGaramond-Light", size: 15, relativeTo: .caption).weight(.semibold).monospacedDigit()
+        }
+        return .caption.monospacedDigit()
+    }
+
+    var body: some View {
+        let total = max(player.duration, 1)
+        let current = min(max(0, scrub ?? clock.position), total)
+        let progress = CGFloat(current / total)
+        let customBar = style == "SLIM" || style == "WAVY" || style == "WAVEFORM" || style == "RING" || AppTheme.current == .satanic
+        return VStack(spacing: 4) {
+            if customBar {
+                GeometryReader { geo in
+                    let w = max(1, geo.size.width)
+                    let h = geo.size.height
+                    let activeX = w * progress
+                    let accent = AppTheme.current.accent ?? Color.accentColor
+                    ZStack(alignment: .leading) {
+                        if style == "WAVEFORM" {
+                            Canvas { context, size in
+                                let count = max(24, Int(size.width / 5))
+                                let step = size.width / CGFloat(count)
+                                for i in 0..<count {
+                                    let frac = CGFloat(i) / CGFloat(count)
+                                    let amp = 0.25 + 0.72 * abs(sin(Double(i) * 0.73) * cos(Double(i) * 0.31))
+                                    let barH = max(3, size.height * 0.78 * CGFloat(amp))
+                                    let rect = CGRect(x: CGFloat(i) * step, y: (size.height - barH) / 2, width: max(1.8, step * 0.52), height: barH)
+                                    context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(frac <= progress ? accent : AppTheme.current.ink.opacity(0.24)))
+                                }
+                            }
+                        } else if style == "WAVY" {
+                            Canvas { context, size in
+                                let midY = size.height / 2
+                                var track = Path()
+                                track.move(to: CGPoint(x: activeX, y: midY))
+                                track.addLine(to: CGPoint(x: size.width, y: midY))
+                                context.stroke(track, with: .color(AppTheme.current.ink.opacity(0.24)), lineWidth: 2)
+                                var wave = Path()
+                                var x: CGFloat = 0
+                                while x <= activeX {
+                                    let y = midY + sin(x * 0.28 + clock.position * 4) * 3.5
+                                    if x == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
+                                    x += 2
+                                }
+                                context.stroke(wave, with: .color(accent), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                            }
+                        } else {
+                            // SLIM / RING / Satanic thin ritual line
+                            Capsule().fill(AppTheme.current.ink.opacity(0.24)).frame(height: 2)
+                            Capsule().fill(accent).frame(width: max(2, activeX), height: 2.5)
+                        }
+                        if style != "WAVEFORM" {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 9, height: 9)
+                                .position(x: min(max(4.5, activeX), w - 4.5), y: h / 2)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let f = min(1, max(0, value.location.x / w))
+                            scrub = Double(f) * total
+                        }
+                        .onEnded { value in
+                            let f = min(1, max(0, value.location.x / w))
+                            let target = Double(f) * total
+                            scrub = target
+                            player.seek(to: target)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scrub = nil }
+                        }
+                    )
+                }
+                .frame(height: style == "WAVEFORM" ? 26 : 18)
+            } else {
+                Slider(value: Binding(get: { current }, set: { scrub = $0 }), in: 0...total) { editing in
+                    if !editing, let s = scrub {
+                        player.seek(to: s)
+                        // Держим значение, пока плеер не доложит новую позицию.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { scrub = nil }
+                    }
                 }
             }
             HStack {
@@ -587,8 +894,8 @@ private struct PositionSlider: View {
                 Spacer()
                 Text(formatDuration(ms: Int(player.duration * 1000)))
             }
-            .font(.caption.monospacedDigit())
-            .foregroundColor(.secondary)
+            .font(timeFont)
+            .foregroundColor(AppTheme.current.softInk)
         }
     }
 }

@@ -32,7 +32,7 @@ struct TrackRow: View {
                     Text(track.title).font(.body).lineLimit(1).foregroundColor(isCurrent ? .accentColor : .primary)
                     HStack(spacing: 4) {
                         if likes.liked.contains(track.id) {
-                            Image(systemName: "heart.fill").font(.caption2).foregroundColor(.red)
+                            ThemeLikeIcon(liked: true, size: 12)
                         }
                         DownloadBadge(trackId: track.id)
                         if let catId = track.catalogId, CrossCatalog.isMissing(catId) || CrossCatalog.isMissing(track.id) {
@@ -70,17 +70,22 @@ struct TrackSwipeActions: ViewModifier {
     var onRemove: (() -> Void)? = nil
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var likes: LikeManager
+    @EnvironmentObject private var env: AppEnvironment
 
     func body(content: Content) -> some View {
+        let swipeAdd = env.prefs.settings.get(PK.swipeToSong) ?? true
+        let swipeRemove = env.prefs.settings.get(PK.swipeToRemoveSong) ?? true
         content
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                Button(action: { player.playNext([track]) }) {
-                    Label(L("queue_play_next"), systemImage: "text.insert")
+                if swipeAdd {
+                    Button(action: { player.playNext([track]) }) {
+                        Label(L("queue_play_next"), systemImage: "text.insert")
+                    }
+                    .tint(.accentColor)
                 }
-                .tint(.accentColor)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if let title = removeTitle, let remove = onRemove {
+                if swipeRemove, let title = removeTitle, let remove = onRemove {
                     Button(role: .destructive, action: remove) {
                         Label(title, systemImage: "minus.circle")
                     }

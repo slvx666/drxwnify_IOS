@@ -2,11 +2,12 @@ import SwiftUI
 
 /// Вкладка «Библиотека»: медиатека аккаунта Spotify (LIB-010, LIB-011).
 struct LibraryScreen: View {
+    @ObservedObject private var account = MainAccount.shared
     @EnvironmentObject private var env: AppEnvironment
 
     var body: some View {
         SpotifyLibraryContent(settings: env.prefs.settings, session: env.spotifyTokens.state, library: env.library)
-            .rootTitle(L("filter_library")) { TopBarIcons() }
+            .rootTitle(L(account.main == nil ? "ios_local_library" : "filter_library")) { TopBarIcons() }
     }
 }
 
@@ -16,16 +17,16 @@ private struct SpotifyLibraryContent: View {
     @ObservedObject var session: SpotifyTokenManager.State
 
     private enum Filter: String, CaseIterable, Identifiable {
-        case all, songs, playlists, albums, artists, podcasts, reviews, vk, concerts, spotifyTab, yandexTab
+        case all, playlists, albums, artists, local, podcasts, reviews, vk, concerts, spotifyTab, yandexTab
         var id: String { rawValue }
 
         var title: String {
             switch self {
             case .all: return L("filter_all")
-            case .songs: return L("filter_songs")
             case .playlists: return L("filter_playlists")
             case .albums: return L("filter_albums")
             case .artists: return L("filter_artists")
+            case .local: return L("filter_local")
             case .podcasts: return L("filter_podcasts")
             case .reviews: return "drxwnslvt's"
             case .vk: return "VK"
@@ -38,9 +39,9 @@ private struct SpotifyLibraryContent: View {
 
     @StateObject private var loader = Loader<[SpotifyLibraryEntry]>()
     @State private var filter = Filter.all
-    @State private var showLogin = false
     @State private var loadedFor = ""
     @ObservedObject var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
     @State private var localPlaylists: [LocalPlaylist] = []
     @State private var localArtists: [LocalArtist] = []
     @State private var localAlbums: [LocalAlbum] = []
@@ -87,8 +88,21 @@ private struct SpotifyLibraryContent: View {
 
     var body: some View {
         list
-        .sheet(isPresented: $showLogin) {
-            SpotifyLoginScreen().environmentObject(env)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Menu {
+                    Button {
+                        filter = .playlists
+                        query = ""
+                        creating = true
+                    } label: { Label(L("create_playlist"), systemImage: "plus") }
+                    Button { importing = true } label: {
+                        Label(L("import_playlist"), systemImage: "square.and.arrow.down.on.square")
+                    }
+                } label: {
+                    Image(systemName: "plus").barIcon().accessibilityLabel(L("create_playlist"))
+                }
+            }
         }
         .onAppear {
             reloadIfNeeded()
@@ -99,50 +113,49 @@ private struct SpotifyLibraryContent: View {
         .onChange(of: loader.value?.count ?? 0) { _ in fillYears() }
         .onChange(of: library.revision) { _ in reloadLocal() }
         .onReceive(env.$debugLibraryFilter.compactMap { $0 }) { f in
-            if let v = Filter(rawValue: f) { filter = v }
+            if f == "songs" { filter = .local }
+            else if let v = Filter(rawValue: f) { filter = v }
             env.debugLibraryFilter = nil
         }
     }
 
-    /// Без входа в Spotify библиотека показывает своё, а вход предлагается строкой сверху.
-    private var loginRow: some View {
-        Button(action: { showLogin = true }) {
-            HStack(spacing: 12) {
-                Image(systemName: "music.note.house").font(.title2).foregroundColor(.green).frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L(session.needsReLogin ? "spotify_relogin" : "spotify_login")).foregroundColor(.primary)
-                    Text(L(session.needsReLogin ? "spotify_login_error_expired" : "spotify_login_description"))
-                        .font(.caption).foregroundColor(.secondary).lineLimit(2)
-                }
-            }
+    /// Раздел «Локальные» 1в1 как `LibraryLocalScreen.kt` на Android:
+    /// локальные лайки, скачанные, кэшированные, загруженные (+ лайки аккаунта, если подключён).
+    @ViewBuilder private var localTabRows: some View {
+        if settings.get(PK.showLikedPlaylist) ?? true {
+            localNavRow("heart", L("local_liked"), summary.liked > 0 ? summary.liked : nil, LocalTrackListScreen(kind: .liked))
+        }
+        if settings.get(PK.showDownloadedPlaylist) ?? true {
+            localNavRow("arrow.down.circle", L("offline"), downloads.downloadedCount, LocalTrackListScreen(kind: .downloaded))
+        }
+        if settings.get(PK.showCachedPlaylist) ?? true {
+            localNavRow("internaldrive", L("cached_playlist"), nil, CachePlaylistScreen())
+        }
+        if settings.get(PK.showUploadedPlaylist) ?? true {
+            localNavRow("arrow.up.circle", L("uploaded_playlist"), nil, LocalFilesScreen())
+        }
+        if isLinked {
+            localNavRow("heart.fill", L("liked_songs"), nil, SpotifyLikedSongsScreen())
         }
     }
 
-    /// Своё: автоплейлисты (LIB-019) и свои плейлисты (LIB-016).
-    @ViewBuilder private var localSection: some View {
-        if creating {
-            HStack {
-                TextField(L("playlist_name"), text: $newName, onCommit: createPlaylist)
-                Button(L("create_playlist"), action: createPlaylist).buttonStyle(BorderlessButtonStyle())
-                Button(action: cancelCreate) { Image(systemName: "xmark") }.buttonStyle(BorderlessButtonStyle())
+    private func localNavRow<D: View>(_ symbol: String, _ title: String, _ count: Int?, _ destination: D) -> some View {
+        NavigationLink(destination: destination) {
+            HStack(spacing: 16) {
+                Image(systemName: symbol)
+                    .font(.system(size: 26, weight: .regular))
+                    .foregroundColor(.secondary)
+                    .frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).lineLimit(1)
+                    if let count = count {
+                        Text(LPlural("n_song", count)).font(.subheadline).foregroundColor(.secondary).lineLimit(1)
+                    }
+                }
             }
+            .padding(.vertical, 4)
         }
-        if (!isLinked || filter == .songs) && (settings.get(PK.showLikedPlaylist) ?? true) {
-            autoRow(L("liked"), "heart.fill", .red, summary.liked > 0 ? LPlural("n_song", summary.liked) : nil, LocalTrackListScreen(kind: .liked))
-        }
-        // Как на Android: «Композиции», «Скачанные», «Мой топ», «Файлы на телефоне», «Кэшированные» — под фишкой «Локальные» (или без аккаунта).
-        if filter == .songs || !isLinked {
-            autoRow(L("songs"), "music.note", .blue, summary.songs > 0 ? LPlural("n_song", summary.songs) : nil, LocalTrackListScreen(kind: .songs))
-            autoRow(L("local_files"), "folder.fill", .purple, nil, LocalFilesScreen())
-            if settings.get(PK.showDownloadedPlaylist) ?? true {
-                autoRow(L("downloaded_songs"), "arrow.down.circle.fill", .green, nil, LocalTrackListScreen(kind: .downloaded))
-            }
-            if settings.get(PK.showTopPlaylist) ?? true {
-                autoRow(L("my_top"), "chart.bar.fill", .orange, nil, LocalTrackListScreen(kind: .top))
-            }
-            autoRow(L("cached_playlist"), "internaldrive.fill", .gray, nil, CachePlaylistScreen())
-            autoRow(L("stats"), "chart.pie.fill", .pink, nil, StatsScreen())
-        }
+        .themedRow()
     }
 
     private func localPlaylistRow(_ p: LocalPlaylist) -> some View {
@@ -263,6 +276,14 @@ private struct SpotifyLibraryContent: View {
         func addedAt(_ timestamp: Int64?) -> String? {
             timestamp.map { formatter.string(from: Date(timeIntervalSince1970: Double($0) / 1000)) }
         }
+        let appLikes = SpotifyLibraryEntry(
+            kind: .likedSongs,
+            id: "app_liked",
+            uri: SpotifyLibraryEntry.appLikedUri,
+            name: L("liked_songs"),
+            pinned: true,
+            totalCount: summary.liked
+        )
         let albums = localAlbums.map {
             SpotifyLibraryEntry(kind: .album, id: $0.id, uri: SpotifyLibraryEntry.appAlbumPrefix + $0.id,
                                 name: $0.title, creator: $0.artistNames.isEmpty ? nil : $0.artistNames,
@@ -272,7 +293,7 @@ private struct SpotifyLibraryContent: View {
             SpotifyLibraryEntry(kind: .artist, id: $0.id, uri: SpotifyLibraryEntry.appArtistPrefix + $0.id,
                                 name: $0.name, imageUrl: $0.thumbnailUrl, addedAt: addedAt($0.addedAt))
         }
-        return albums + artists + account
+        return [appLikes] + albums + artists + account
     }
 
     /// Годы, из которых альбомы медиатеки, новые сверху: варианты фильтра.
@@ -286,7 +307,7 @@ private struct SpotifyLibraryContent: View {
         let filtered: [SpotifyLibraryEntry]
         switch filter {
         case .all: filtered = all
-        case .songs, .podcasts, .reviews, .vk, .concerts, .spotifyTab, .yandexTab: filtered = []
+        case .local, .podcasts, .reviews, .vk, .concerts, .spotifyTab, .yandexTab: filtered = []
         case .playlists: filtered = all.filter { $0.kind == .playlist || $0.kind == .folder || $0.kind == .likedSongs }
         case .albums: filtered = all.filter { $0.kind == .album }
         case .artists: filtered = all.filter { $0.kind == .artist }
@@ -336,12 +357,33 @@ private struct SpotifyLibraryContent: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparatorHiddenCompat()  // разделители — только между альбомами/треками, не у шапки
-            if filter != .reviews && filter != .vk && filter != .concerts && filter != .spotifyTab && filter != .yandexTab && filter != .podcasts {
+            if filter != .local && filter != .reviews && filter != .vk && filter != .concerts && filter != .spotifyTab && filter != .yandexTab && filter != .podcasts {
                 toolsRow
                     .listRowBackground(Color.clear)
                     .listRowSeparatorHiddenCompat()
+                if searching {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                        TextField(L("search"), text: $query)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                        if !query.isEmpty {
+                            Button(action: { query = "" }) {
+                                Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                            }
+                            .buttonStyle(BorderlessButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.16)))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorHiddenCompat()
+                }
             }
-            if filter == .reviews {
+            if filter == .local {
+                localTabRows
+            } else if filter == .reviews {
                 ReviewsSection()
             } else if filter == .vk {
                 VkLibrarySection(vk: env.vk)
@@ -354,23 +396,20 @@ private struct SpotifyLibraryContent: View {
             } else if filter == .concerts {
                 ConcertsSection()
             } else {
-            if !isLinked {
-                loginRow.themedRow()
-                NavigationLink(destination: IntegrationsScreen(settings: settings)) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "y.circle.fill").font(.title2).foregroundColor(.yellow).frame(width: 48, height: 48)
-                        Text(L("yandex_login")).foregroundColor(.primary)
-                    }
+            if creating {
+                HStack {
+                    TextField(L("playlist_name"), text: $newName, onCommit: createPlaylist)
+                    Button(L("create_playlist"), action: createPlaylist).buttonStyle(BorderlessButtonStyle())
+                    Button(action: cancelCreate) { Image(systemName: "xmark") }.buttonStyle(BorderlessButtonStyle())
                 }
-            }
-            if filter == .all || filter == .songs || filter == .playlists {
-                localSection
+                .themedRow()
             }
             if grid && (filter == .all || filter == .playlists) {
                 ForEach(localPlaylists) { localPlaylistRow($0) }
             }
             if grid {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 14) {
+                let cols = (settings.get(PK.gridItemSize) ?? "BIG") == "BIG" ? 2 : 3
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 14) {
                     ForEach(entries) { entry in
                         NavigationLink(destination: SpotifyLibraryEntryDestination(entry: entry)) {
                             SpotifyLibraryEntryCell(entry: entry, pinnedHere: pins.pinned.contains(LibraryPins.key(entry)))
@@ -418,15 +457,12 @@ private struct SpotifyLibraryContent: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).listRowSeparatorHiddenCompat().miniPlayerInset()
         }
         .listStyle(PlainListStyle())
-        .adaptiveSearchable(text: $query, isPresented: $searching, prompt: L("search"))
-        .autocapitalization(.none)
-        .disableAutocorrection(true)
     }
 
-    /// Фишки как на Android: без выбора — все (Альбомы, Исполнители, Локальные, Плейлисты, drxwnslvt's, VK);
+    /// Фишки как на Android (`LibraryChips`): Плейлисты, Альбомы, Исполнители, Локальные, (+ вкладки аккаунтов / drxwnslvt's / Афиша);
     /// с выбором — «✕» и одна выбранная, у «Плейлистов» справа «+» (создать / импортировать).
     private var chipList: [Filter] {
-        var list: [Filter] = [.albums, .artists, .songs, .playlists]
+        var list: [Filter] = [.albums, .artists, .local, .playlists]
         if MainAccount.shared.main == .YOUTUBE { list.append(.podcasts) }
         if env.friends.selfVerified { list.append(.reviews) }
         // Другие привязанные аккаунты — вкладками, если включены на странице аккаунта (Android 2.3.0).
@@ -438,7 +474,7 @@ private struct SpotifyLibraryContent: View {
         return list
     }
 
-    private func chipTitle(_ f: Filter) -> String { f == .songs ? L("ios_filter_local") : f.title }
+    private func chipTitle(_ f: Filter) -> String { f.title }
 
     private func chip(_ f: Filter, selected: Bool) -> some View {
         Button(action: { withAnimation(.easeOut(duration: 0.2)) { filter = selected ? .all : f } }) {
@@ -446,7 +482,9 @@ private struct SpotifyLibraryContent: View {
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 16).frame(height: 36)
                 .foregroundColor(selected ? LibraryAccent.onColor() : .primary)
-                .background(Capsule().fill(selected ? LibraryAccent.color() : Color.secondary.opacity(0.22)))
+                .background(Capsule().fill(selected ? LibraryAccent.color() : Color.clear))
+                .overlay(Capsule().strokeBorder(Color.secondary.opacity(selected ? 0 : 0.55), lineWidth: 1))
+                .contentShape(Capsule())
         }
         .buttonStyle(PlainButtonStyle())
     }
@@ -464,15 +502,6 @@ private struct SpotifyLibraryContent: View {
                     }
                     .buttonStyle(PlainButtonStyle())
                     chip(filter, selected: true)
-                    if filter == .playlists {
-                        Menu {
-                            Button(action: { creating = true }) { Label(L("create_playlist"), systemImage: "plus") }
-                            Button(action: { importing = true }) { Label(L("import_playlist"), systemImage: "square.and.arrow.down.on.square") }
-                        } label: {
-                            Image(systemName: "plus").font(.system(size: 18, weight: .semibold))
-                                .frame(width: 36, height: 36)
-                        }
-                    }
                 }
             }
             .foregroundColor(.primary)

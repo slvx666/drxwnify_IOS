@@ -165,7 +165,7 @@ enum ParallelAudioResolver {
 
         let result = RaceResult(winner: winner, matches: sorted(matches, order: order, mode: mode), answers: answers)
         let pending = order.filter { answers[$0] == nil }
-        if pending.isEmpty || mode == .SPEED {
+        if Task.isCancelled || pending.isEmpty || mode == .SPEED {
             tasks.forEach { $0.cancel() }
             ticker.cancel()
             cont.finish()
@@ -192,22 +192,12 @@ enum ParallelAudioResolver {
     }
 
     private static func searchWithTimeout(_ p: AudioProvider, _ q: AudioQuery) async -> ProviderAnswer {
-        await withTaskGroup(of: ProviderAnswer?.self) { group in
-            group.addTask {
-                do {
-                    if let m = try await p.search(q) { return .found(m) }
-                    return .miss
-                } catch {
-                    return .failed
-                }
+        do {
+            let match = try await PlaybackRecoveryRules.withDeadline(seconds: p.searchTimeout) {
+                try await p.search(q)
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(p.searchTimeout * 1_000_000_000))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first ?? .failed
-        }
+            if let match { return .found(match) }
+            return .miss
+        } catch { return .failed }
     }
 }

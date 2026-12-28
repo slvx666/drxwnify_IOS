@@ -4,10 +4,10 @@ import Foundation
 ///
 /// ZIP с записями `settings.preferences_pb`, `song.db`, `shared_prefs/<имя>.xml`, `covers/<файл>`.
 final class BackupManager {
-    static let settingsEntry = "settings.preferences_pb"
-    static let databaseEntry = "song.db"
-    static let prefsPrefix = "shared_prefs/"
-    static let coversPrefix = "covers/"
+    static let settingsEntry = BackupContents.settingsEntry
+    static let databaseEntry = BackupContents.databaseEntry
+    static let prefsPrefix = BackupContents.prefsPrefix
+    static let coversPrefix = BackupContents.coversPrefix
 
     struct Summary {
         var schemaVersion = 0
@@ -17,22 +17,24 @@ final class BackupManager {
         var covers = 0
         var accounts: [String] = []
         var hasFriendsKey = false
+        var youTubeAccount: String?
+        var hasYouTubeSession = false
     }
 
-    enum BackupError: Error, LocalizedError {
-        case empty
-
-        var errorDescription: String? {
-            switch self {
-            case .empty: return "В файле нет данных Drxwnify: это не резервная копия"
-            }
-        }
+    struct Preview: Identifiable {
+        let id = UUID()
+        let contents: BackupContents
+        var summary: Summary
     }
 
+    private let operation = NSLock()
     private let prefs: Prefs
     private let database: AppDatabase
 
-    init(prefs: Prefs, database: AppDatabase) {
+    private let choices: VkLibraryChoices
+
+    init(prefs: Prefs, database: AppDatabase, choices: VkLibraryChoices) {
+        self.choices = choices
         self.prefs = prefs
         self.database = database
     }
@@ -45,98 +47,116 @@ final class BackupManager {
         return dir
     }
 
-    private static func isSafe(_ name: String) -> Bool {
-        !name.contains("..") && !name.contains("/") && !name.isEmpty
+    /// Parse and validate the entire archive, including the last cover, before offering to install it.
+    func preview(from url: URL) throws -> Preview {
+        let staged = try BackupContents(url: url)
+        let info = try AppDatabase.inspect(staged.database)
+        guard info.version >= AppDatabase.schemaVersion else { throw DatabaseError2.schemaTooOld(info.version) }
+        var summary = Summary()
+        summary.schemaVersion = info.version
+        summary.counts = info.counts
+        summary.settingsCount = staged.settings.count
+        summary.sharedFiles = staged.shared.keys.sorted()
+        summary.covers = staged.coverCount
+        fillAccounts(&summary, settings: staged.settings, friends: staged.shared["friends"] ?? [:])
+        return Preview(contents: staged, summary: summary)
     }
 
-    // MARK: Восстановление
-
-    /// Заменяет данные приложения содержимым копии. Вызывать не с главного потока.
-    /// - Parameter clearAuthData: убрать сессию YouTube из копии (как на Android).
     @discardableResult
     func restore(from url: URL, clearAuthData: Bool = false) throws -> Summary {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        try restore(preview(from: url), clearAuthData: clearAuthData)
+    }
 
-        let zip = try ZipReader(url: url)
-        var summary = Summary()
+    @discardableResult
+    func restore(_ preview: Preview, clearAuthData: Bool) throws -> Summary {
+        operation.lock()
+        defer { operation.unlock() }
+        return try choices.replacingLibrary { try install(preview, clearAuthData: clearAuthData) }
+    }
 
-        // 1. Сначала всё разбираем и проверяем, потом применяем: неполного восстановления быть не должно.
-        var settings: [String: PrefValue]?
-        var shared: [String: [String: PrefValue]] = [:]
-        var covers: [(String, ZipReader.Entry)] = []
-        var tempDB: URL?
+    private func install(_ preview: Preview, clearAuthData: Bool) throws -> Summary {
+        let staged = preview.contents
+        let settings = staged.settings(clearYouTube: clearAuthData)
+        let previous = prefs.settings.allValues()
+        let oldShared = Dictionary(uniqueKeysWithValues: prefs.sharedFileNames.map { ($0, prefs.shared($0).allValues()) })
+        let affected = Set(oldShared.keys).union(staged.shared.keys)
+        let oldYouTube = Self.youTubeSession()
 
-        for entry in zip.entries where !entry.isDirectory {
-            if entry.name == Self.settingsEntry {
-                settings = try PreferencesProto.decode(try zip.data(for: entry))
-            } else if entry.name == Self.databaseEntry {
-                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("restore-\(UUID().uuidString).db")
-                try zip.extract(entry, to: tmp)
-                tempDB = tmp
-            } else if entry.name.hasPrefix(Self.coversPrefix) {
-                let name = String(entry.name.dropFirst(Self.coversPrefix.count))
-                if Self.isSafe(name) { covers.append((name, entry)) }
-            } else if entry.name.hasPrefix(Self.prefsPrefix) {
-                var name = String(entry.name.dropFirst(Self.prefsPrefix.count))
-                guard Self.isSafe(name), name.hasSuffix(".xml") else { continue }
-                name.removeLast(4)
-                shared[name] = AndroidPrefsXML.decode(try zip.data(for: entry))
+        try staged.replacingCovers(at: Self.coversDirectory) {
+            do {
+                // Keep each store object alive: ChatHub and other services observe these instances.
+                try prefs.settings.replaceForRestore(settings)
+                for name in affected {
+                    try prefs.shared(name).replaceForRestore(staged.shared[name] ?? [:])
+                }
+                try Self.applyYouTube(settings)
+                // SQLite is last. A failed backup transaction leaves the original database intact.
+                try database.replace(withFileAt: staged.database)
+            } catch {
+                prefs.settings.replaceAll(previous)
+                for name in affected { prefs.shared(name).replaceAll(oldShared[name] ?? [:]) }
+                try? Self.applyYouTube(oldYouTube)
+                throw error
             }
         }
-        guard settings != nil || tempDB != nil || !shared.isEmpty || !covers.isEmpty else { throw BackupError.empty }
-
-        // 2. База (может отказать из-за старой схемы — тогда остальное не трогаем).
-        if let tempDB = tempDB {
-            defer { try? FileManager.default.removeItem(at: tempDB) }
-            let info = try AppDatabase.inspect(tempDB)
-            summary.schemaVersion = info.version
-            summary.counts = info.counts
-            try database.replace(withFileAt: tempDB)
-        }
-
-        // 3. Настройки.
-        if var settings = settings {
-            if clearAuthData {
-                for key in ["innerTubeCookie", "visitorData", "dataSyncId"] { settings[key] = nil }
-            }
-            prefs.settings.replaceAll(settings)
-            summary.settingsCount = settings.count
-        }
-
-        // 4. SharedPreferences.
-        if !shared.isEmpty {
-            prefs.removeAllShared()
-            for (name, values) in shared { prefs.shared(name).replaceAll(values) }
-            summary.sharedFiles = shared.keys.sorted()
-        }
-
-        // 5. Обложки.
-        for (name, entry) in covers {
-            try zip.extract(entry, to: Self.coversDirectory.appendingPathComponent(name))
-        }
-        summary.covers = covers.count
-
-        fillAccounts(&summary)
+        var summary = preview.summary
+        summary.settingsCount = settings.count
+        fillAccounts(&summary, settings: settings, friends: staged.shared["friends"] ?? [:])
         return summary
+    }
+
+    /// The iOS login form keeps its live YouTube session outside the Android preference suite.
+    private static func youTubeSession() -> [String: PrefValue] {
+        guard let cookies = YouTubeAuth.cookies, !cookies.isEmpty else { return [:] }
+        let values = ["innerTubeCookie": cookies, "visitorData": YouTubeAuth.savedVisitorData ?? "",
+                      "dataSyncId": YouTubeAuth.savedDataSyncId ?? "", "accountName": YouTubeAuth.accountName,
+                      "accountEmail": YouTubeAuth.accountEmail, "accountChannelHandle": YouTubeAuth.channelHandle]
+        return values.filter { !$0.value.isEmpty }.mapValues(PrefValue.string)
+    }
+
+    private static func applyYouTube(_ values: [String: PrefValue]) throws {
+        func text(_ key: String) -> String? { values[key].flatMap(String.fromPref) }
+        YouTubeAuth.logout()
+        if let cookies = text("innerTubeCookie"), !cookies.isEmpty {
+            YouTubeAuth.saveSession(cookies: cookies, visitorData: text("visitorData"), dataSyncId: text("dataSyncId"))
+            YouTubeAuth.saveAccountInfo(name: text("accountName") ?? "", email: text("accountEmail") ?? "",
+                                        channelHandle: text("accountChannelHandle") ?? "")
+            guard YouTubeAuth.cookies == cookies else { throw CocoaError(.fileWriteUnknown) }
+        } else if YouTubeAuth.cookies != nil { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    private func exportSettings() -> [String: PrefValue] {
+        var settings = prefs.settings.allValues()
+        for key in BackupContents.sessionKeys { settings.removeValue(forKey: key) }
+        settings.merge(Self.youTubeSession(), uniquingKeysWith: { _, live in live })
+        return settings
     }
 
     // MARK: Создание
 
     /// Пишет копию во временный файл и возвращает его адрес. Вызывать не с главного потока.
     func create() throws -> URL {
+        operation.lock()
+        defer { operation.unlock() }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMddHHmmss"
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("Drxwnify_\(formatter.string(from: Date())).backup")
 
+        let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".db")
+        var saved = false
+        defer {
+            try? FileManager.default.removeItem(at: snapshot)
+            if !saved { try? FileManager.default.removeItem(at: url) }
+        }
         let zip = try ZipWriter(url: url)
-        try zip.add(name: Self.settingsEntry, data: PreferencesProto.encode(prefs.settings.allValues()))
-        try database.checkpoint()
-        try zip.add(name: Self.databaseEntry, fileAt: database.url)
+        try zip.add(name: Self.settingsEntry, data: PreferencesProto.encode(exportSettings()))
+        try database.snapshot(to: snapshot)
+        try zip.add(name: Self.databaseEntry, fileAt: snapshot)
+        let vk = choices.backupValues()
         for name in prefs.sharedFileNames {
-            let values = prefs.shared(name).allValues()
+            let values = vk[name] ?? prefs.shared(name).allValues()
             if values.isEmpty { continue }
             try zip.add(name: Self.prefsPrefix + name + ".xml", data: AndroidPrefsXML.encode(values))
         }
@@ -145,6 +165,7 @@ final class BackupManager {
             try zip.add(name: Self.coversPrefix + file.lastPathComponent, fileAt: file)
         }
         try zip.finish()
+        saved = true
         return url
     }
 
@@ -158,19 +179,20 @@ final class BackupManager {
         summary.settingsCount = prefs.settings.allValues().count
         summary.sharedFiles = prefs.sharedFileNames.filter { !prefs.shared($0).isEmpty }
         summary.covers = ((try? FileManager.default.contentsOfDirectory(atPath: Self.coversDirectory.path)) ?? []).count
-        fillAccounts(&summary)
+        fillAccounts(&summary, settings: exportSettings(), friends: prefs.shared("friends").allValues())
         return summary
     }
 
-    private func fillAccounts(_ summary: inout Summary) {
-        var accounts: [String] = []
-        let s = prefs.settings
-        if !(s.get(PK.spotifySpDc) ?? "").isEmpty { accounts.append("Spotify") }
-        if !(s.get(PK.yandexAccessToken) ?? "").isEmpty { accounts.append("Яндекс Музыка") }
-        if !(s.get(PK.vkAccessToken) ?? "").isEmpty { accounts.append("VK") }
-        if !(s.get(PK.innerTubeCookie) ?? "").isEmpty { accounts.append("YouTube") }
-        if !(s.get(PK.lastfmSession) ?? "").isEmpty { accounts.append("Last.fm") }
-        summary.accounts = accounts
-        summary.hasFriendsKey = !(prefs.shared("friends").string("sk") ?? "").isEmpty
+    private func fillAccounts(_ summary: inout Summary, settings: [String: PrefValue], friends: [String: PrefValue]) {
+        func value(_ key: String) -> String? {
+            guard let text = settings[key].flatMap(String.fromPref), !text.isEmpty else { return nil }
+            return text
+        }
+        let services = [("spotifySpDc", "Spotify"), ("yandexAccessToken", "Яндекс Музыка"), ("vkAccessToken", "VK"),
+                        ("innerTubeCookie", "YouTube"), ("lastfmSession", "Last.fm")]
+        summary.accounts = services.compactMap { key, title in value(key) == nil ? nil : title }
+        summary.hasFriendsKey = !(friends["sk"].flatMap(String.fromPref) ?? "").isEmpty
+        summary.hasYouTubeSession = value("innerTubeCookie") != nil
+        summary.youTubeAccount = summary.hasYouTubeSession ? value("accountName") ?? value("accountChannelHandle") : nil
     }
 }

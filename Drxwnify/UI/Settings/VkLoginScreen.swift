@@ -142,10 +142,10 @@ struct VkLoginScreen: View {
         let s = env.prefs.settings
         let wasLinked = MainAccount.shared.isLinked(.VK)
         let mainBefore = MainAccount.shared.main
+        s.set(PK.vkUserId, userId)
         s.set(PK.vkAccessToken, token)
         MainAccount.shared.didLink(.VK, wasLinked: wasLinked, mainBefore: mainBefore)
         env.spotify.vkCatalog?.invalidate()
-        if let id = userId { s.set(PK.vkUserId, id) }
         working = true
         let vk = env.vk
         Task {

@@ -36,6 +36,10 @@ struct ChipBar: View {
                                     .padding(.horizontal, 16)
                                     .frame(height: height)
                                     .adaptiveGlassCapsule(tint: isSelected ? Color.accentColor : nil, interactive: true)
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(AppTheme.current == .satanic ? AppTheme.current.ink.opacity(isSelected ? 0.85 : 0.32) : .clear, lineWidth: 1)
+                                    )
                             }
                             .buttonStyle(PlainButtonStyle())
                             .accessibilityAddTraits(isSelected ? .isSelected : [])

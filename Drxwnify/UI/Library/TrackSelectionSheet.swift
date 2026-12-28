@@ -29,6 +29,7 @@ struct SelectableTrackList<Content: View>: View {
         List(selection: $selected) {
             content
         }
+        .transparentThemeList()
         .environment(\.trackSelectionStart, { tracks in
             self.tracks = tracks
             selected.removeAll()

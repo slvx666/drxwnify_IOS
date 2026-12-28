@@ -106,7 +106,7 @@ final class MainAccount: ObservableObject {
 
     /// Аккаунт только что привязан: `wasLinked` — был ли он привязан до входа (перелогин основной не меняет).
     func didLink(_ s: CatalogSource, wasLinked: Bool, mainBefore: CatalogSource?) {
-        if wasLinked { return }
+        if wasLinked { accountReplaced(); return }
         if s == .SPOTIFY || mainBefore == nil || mainBefore == s { choose(s) } else { pinCurrentTo(mainBefore) }
         NotificationCenter.default.post(name: .accountLinked, object: s)
     }
@@ -130,6 +130,11 @@ final class MainAccount: ObservableObject {
         if settings?.get(PK.primaryMetadataSource) == s.rawValue {
             if let next = linked.first { settings?.set(PK.primaryMetadataSource, next.rawValue) } else { settings?.set(PK.primaryMetadataSource, nil) }
         }
+        changed()
+    }
+
+    func accountReplaced() {
+        pinCurrent()
         changed()
     }
 

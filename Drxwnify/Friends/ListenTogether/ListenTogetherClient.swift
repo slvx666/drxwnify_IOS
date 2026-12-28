@@ -59,7 +59,9 @@ final class ListenTogetherClient: ObservableObject {
         disconnect()
         connectionState = .connecting
 
-        let session = URLSession(configuration: .default)
+        let config = URLSessionConfiguration.default
+        ProxyConfig.apply(to: config)
+        let session = URLSession(configuration: config)
         webSocket = session.webSocketTask(with: url)
         webSocket?.resume()
 

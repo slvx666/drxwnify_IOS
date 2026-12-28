@@ -59,7 +59,7 @@ struct SpotifyTrackRow: View {
                         .foregroundColor(isCurrent ? .accentColor : .primary)
                     HStack(spacing: 4) {
                         if likes.liked.contains(FallbackIds.of(track.id)) {
-                            Image(systemName: "heart.fill").font(.caption2).foregroundColor(.red)
+                            ThemeLikeIcon(liked: true, size: 12)
                         }
                         DownloadBadge(trackId: FallbackIds.of(track.id))
                         if track.explicit {

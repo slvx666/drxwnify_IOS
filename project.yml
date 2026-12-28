@@ -52,7 +52,7 @@ targets:
         UIFileSharingEnabled: true
         NSPhotoLibraryAddUsageDescription: "Сохранять обложки и клипы в «Фото»"
         NSMicrophoneUsageDescription: "Распознавание музыки по звуку вокруг"
-        UIAppFonts: [ThemeFonts/theme_gothic.ttf, ThemeFonts/theme_street.ttf, ThemeFonts/theme_glitch.ttf, ThemeFonts/satanic_serif.ttf, ThemeFonts/metal_mania.ttf]
+        UIAppFonts: [theme_gothic.ttf, theme_street.ttf, theme_glitch.ttf, satanic_serif.ttf, metal_mania.ttf]
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleIcons:
           CFBundlePrimaryIcon:
@@ -88,6 +88,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.drxwnify.ios
         PRODUCT_NAME: Drxwnify
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
 schemes:
   Drxwnify:
     build:

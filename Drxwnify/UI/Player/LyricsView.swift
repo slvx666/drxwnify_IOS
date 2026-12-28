@@ -52,11 +52,20 @@ struct LyricsView: View {
             } else if let l = lyrics {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: align, spacing: UIMetrics.isShort ? 10 : 14) {
+                        let baseSpacing: CGFloat = UIMetrics.isShort ? 10 : 14
+                        let lineScale = CGFloat(settings.get(PK.lyricsLineSpacing) ?? 1.2)
+                        let respectAgent = settings.get(PK.respectAgentPositioning) ?? true
+                        LazyVStack(alignment: align, spacing: baseSpacing * max(0.8, min(1.8, lineScale / 1.2))) {
                             ForEach(l.lines) { line in
+                                let lineAlign: Alignment = (respectAgent && line.background)
+                                    ? (frameAlign == .trailing ? .leading : .trailing)
+                                    : frameAlign
+                                let lineTextAlign: TextAlignment = (respectAgent && line.background)
+                                    ? (textAlign == .trailing ? .leading : .trailing)
+                                    : textAlign
                                 lineView(line, synced: l.isSynced)
-                                    .multilineTextAlignment(textAlign)
-                                    .frame(maxWidth: .infinity, alignment: frameAlign)
+                                    .multilineTextAlignment(lineTextAlign)
+                                    .frame(maxWidth: .infinity, alignment: lineAlign)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         guard settings.get(PK.lyricsClick) ?? true, let t = line.time else { return }
@@ -187,20 +196,81 @@ struct LyricsView: View {
         }
     }
 
+    private var animationStyle: String {
+        settings.get(PK.lyricsAnimationStyle) ?? "FADE"
+    }
+
     private func lineFont(_ line: LyricLine) -> Font {
         let size = CGFloat(settings.get(PK.lyricsTextSize) ?? 24) * (UIMetrics.isShort ? 0.72 : 0.84)
         return line.background ? .system(size: size * 0.75, weight: .semibold) : .system(size: size, weight: .bold)
     }
 
+    private func lineProgress(_ line: LyricLine) -> CGFloat {
+        guard let start = line.time else { return 0 }
+        let nextTime: Double = {
+            if let lines = lyrics?.lines, let idx = lines.firstIndex(where: { $0.id == line.id }) {
+                if let next = lines[(idx + 1)...].first(where: { !$0.background && $0.time != nil }), let nt = next.time, nt > start {
+                    return nt
+                }
+            }
+            return start + 4.0
+        }()
+        return CGFloat(min(1, max(0, (position - start) / max(0.4, nextTime - start))))
+    }
+
     @ViewBuilder private func baseLine(_ line: LyricLine, synced: Bool) -> some View {
         let size = CGFloat(settings.get(PK.lyricsTextSize) ?? 24) * (UIMetrics.isShort ? 0.72 : 0.84)
         let font: Font = line.background ? .system(size: size * 0.75, weight: .semibold) : .system(size: size, weight: .bold)
-        if synced, !line.words.isEmpty, line.id == currentLine || isCurrentBackground(line) {
-            karaoke(line).font(font)
-        } else {
-            Text(line.text.isEmpty ? "♪" : line.text)
-                .font(font)
-                .foregroundColor(color(line, synced: synced))
+        let active = synced && (line.id == currentLine || isCurrentBackground(line))
+        let style = animationStyle
+        let accent = AppTheme.current.accent ?? .primary
+        let core: AnyView = {
+            if synced, !line.words.isEmpty, active {
+                return AnyView(karaoke(line).font(font))
+            } else if synced, style == "KARAOKE", active {
+                let text = Text(line.text.isEmpty ? "♪" : line.text).font(font)
+                let fill = lineProgress(line)
+                return AnyView(
+                    text.foregroundColor(Color.primary.opacity(0.35))
+                        .overlay(
+                            GeometryReader { geo in
+                                text.foregroundColor(.primary)
+                                    .frame(width: geo.size.width * fill, alignment: .leading)
+                                    .clipped()
+                            }
+                            .allowsHitTesting(false)
+                        )
+                )
+            } else {
+                return AnyView(
+                    Text(line.text.isEmpty ? "♪" : line.text)
+                        .font(font)
+                        .foregroundColor(color(line, synced: synced))
+                )
+            }
+        }()
+        let glowEnabled = (settings.get(PK.lyricsGlowEffect) ?? false) || style == "GLOW"
+        let glowed: AnyView = glowEnabled
+            ? AnyView(core.shadow(color: active ? accent.opacity(0.65) : .clear, radius: active ? 10 : 0))
+            : core
+        switch style {
+        case "NONE":
+            glowed
+        case "GLOW":
+            glowed
+                .animation(.easeInOut(duration: 0.3), value: active)
+        case "SLIDE":
+            glowed
+                .offset(x: active ? 6 : 0)
+                .animation(.spring(response: 0.35, dampingFraction: 0.78), value: active)
+        case "APPLE":
+            glowed
+                .scaleEffect(active ? 1.04 : 0.96, anchor: align == .leading ? .leading : (align == .trailing ? .trailing : .center))
+                .blur(radius: synced && !active ? 1.15 : 0)
+                .animation(.easeInOut(duration: 0.32), value: active)
+        default:
+            glowed
+                .animation(.easeInOut(duration: 0.28), value: active)
         }
     }
 

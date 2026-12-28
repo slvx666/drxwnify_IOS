@@ -29,7 +29,7 @@ struct DrxwnifyApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .modifier(ThemedRoot(theme: AppTheme.current))
+                .modifier(ThemedRoot())
                 .id(env.languageVersion)
                 .environmentObject(env)
                 .environmentObject(env.player)
@@ -37,7 +37,6 @@ struct DrxwnifyApp: App {
                 .environmentObject(env.downloads)
                 .environmentObject(env.friends)
                 .environmentObject(env.chats)
-                .preferredColorScheme(.dark)
                 .onAppear {
                     BackgroundRefresh.chats = env.chats
                     #if DEBUG

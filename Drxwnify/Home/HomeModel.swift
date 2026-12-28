@@ -125,13 +125,14 @@ final class HomeModel: ObservableObject {
             let data = await TasteData.load(database: database, spotify: api)
             self.taste = data
             await withTaskGroup(of: Void.self) { group in
-                group.addTask { await self.loadForYou(data, api: api, hideExplicit: hideExplicit) }
+                // Decide which grid to build before starting recommendation retries.
+                // Starter picks don't depend on the remote feed finishing.
+                group.addTask { await self.loadStarter(data, api: api, hideExplicit: hideExplicit) }
                 group.addTask { await HomeFeed.shared.refresh(data, api: api, hideExplicit: hideExplicit, force: force) }
                 if spotifyLinked && MainAccount.shared.main == .SPOTIFY {
                     group.addTask { await self.loadSpotifyHome(api) }
                 }
             }
-            await self.loadStarter(data, api: api, hideExplicit: hideExplicit)
             self.loading = false
         }
     }
@@ -223,13 +224,33 @@ final class HomeModel: ObservableObject {
         for f in data.followed { followed.insert(RadioKeys.norm(f.name)) }
         for a in data.account.artists { followed.insert(RadioKeys.norm(a)) }
         let isNewcomer = StarterPicks.isNewcomer(plays: data.playCount, liked: liked.count, followed: followed.count)
-        let was = newcomer
         newcomer = isNewcomer
         defaults.set(isNewcomer, forKey: "home_newcomer")
-        if was && !isNewcomer { await loadForYou(data, api: api, hideExplicit: hideExplicit) }
-        guard isNewcomer else { starter = nil; return }
-        let shown = await StarterPicks.build(api: api, hideExplicit: hideExplicit)
-        starter = shown
+        guard isNewcomer else {
+            starter = nil
+            await loadForYou(data, api: api, hideExplicit: hideExplicit)
+            return
+        }
+        // Only cache public editorial picks, before personal listening is mixed in.
+        let source = MainAccount.shared.main?.rawValue ?? "local"
+        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("starter-grid-\(source)-\(hideExplicit).json")
+        if starter == nil, let bytes = try? Data(contentsOf: cache),
+           let grid = try? JSONDecoder().decode([SpotifyTrack].self, from: bytes), !grid.isEmpty {
+            starter = StarterPicks.Shown(grid: grid, today: [], genreRows: [], artistRows: [], artists: [])
+            forYou = grid
+        }
+        let shown = await StarterPicks.build(api: api, hideExplicit: hideExplicit) { [weak self] partial in
+            guard let self, self.newcomer else { return }
+            if self.starter == nil {
+                self.forYou = partial.grid
+                self.starter = partial
+            }
+            if !partial.grid.isEmpty, let bytes = try? JSONEncoder().encode(partial.grid) {
+                try? bytes.write(to: cache, options: .atomic)
+            }
+        }
+        if let shown { starter = shown }
         if let shown = shown {
             forYou = await withOwnPicks(shown.grid, share: StarterPicks.personalShare(plays: data.playCount), data: data, api: api, hideExplicit: hideExplicit)
         }

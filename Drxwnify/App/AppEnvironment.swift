@@ -12,6 +12,7 @@ final class AppEnvironment: ObservableObject {
     let spotify: SpotifyAPI
     let audio: AudioFallbackEngine
     let vk: VkProvider
+    let vkChoices: VkLibraryChoices
     let likes: LikeManager
     let lastfm: LastFM
     let library: LibraryStore
@@ -52,8 +53,10 @@ final class AppEnvironment: ObservableObject {
 
     init() {
         prefs = Prefs()
+        ProxyConfig.load(from: prefs.settings)
         database = Self.openDatabase()
-        backup = BackupManager(prefs: prefs, database: database)
+        vkChoices = VkLibraryChoices(prefs)
+        backup = BackupManager(prefs: prefs, database: database, choices: vkChoices)
         vk = VkProvider(settings: prefs.settings)
         audio = AudioFallbackEngine(database: database, settings: prefs.settings,
                                     providers: [SoundCloudProvider(settings: prefs.settings), YouTubeProvider(), vk, LosslessProvider(), BandcampProvider(), AudiusProvider(), SoulseekProvider(settings: prefs.settings), QobuzProvider(settings: prefs.settings)])
@@ -63,22 +66,19 @@ final class AppEnvironment: ObservableObject {
         spotify = SpotifyAPI(tokens: spotifyTokens, hashes: spotifyHashes)
         spotify.settings = prefs.settings
         spotify.yandex = YandexAPI(settings: prefs.settings)
-        spotify.vkCatalog = VkCatalog(vk: vk)
+        spotify.vkCatalog = VkCatalog(vk: vk, choices: vkChoices)
         MainAccount.shared.configure(prefs.settings)
         ListenTogetherClient.shared.configure(prefs.settings)
         likes = LikeManager(database: database, settings: prefs.settings, spotify: spotify)
         player.catalog = spotify
         BlockedTracks.shared.configure(prefs)
         lastfm = LastFM(settings: prefs.settings)
-        library = LibraryStore(database: database)
+        library = LibraryStore(database: database, choices: vkChoices)
         lyrics = LyricsStore(database: database)
         lyrics.settings = prefs.settings
         // Язык из настроек (в том числе из копии с Android) — до первого экрана.
         UserDefaults.standard.set(prefs.settings.get(PK.appLanguage) ?? AppLanguage.systemDefault, forKey: "appLanguage")
-        UserDefaults.standard.set(prefs.settings.get(PK.appThemePreset) ?? AppTheme.standard.rawValue, forKey: "appThemePreset")
-        UserDefaults.standard.set(prefs.settings.get(PK.darkMode) ?? "AUTO", forKey: "darkMode")
-        UserDefaults.standard.set(prefs.settings.get(PK.pureBlack) ?? false, forKey: "pureBlack")
-        AppTheme.current.applyAppearance()
+        AppTheme.restore(from: prefs.settings)
         friends = FriendsHub(prefs: prefs, database: database)
         let friendHub = friends
         Task { @MainActor in CollabPlaylistManager.shared.configure(friendHub) }
@@ -128,22 +128,29 @@ final class AppEnvironment: ObservableObject {
     /// Меняется при смене языка: корень перерисовывается целиком.
     @Published private(set) var languageVersion = 0
 
-    /// Тема (THEME-003): настройка `appThemePreset`, цвета UIKit, корень перерисовывается.
+    /// Меняем только оформление. Пересоздание RootView закрыло бы экран настроек.
+    @Published private(set) var themeVersion = 0
+
     func setTheme(_ theme: AppTheme) {
         prefs.settings.set(PK.appThemePreset, theme.rawValue)
-        UserDefaults.standard.set(theme.rawValue, forKey: "appThemePreset")
-        theme.applyAppearance()
-        languageVersion += 1
+        if theme == .satanic || theme == .street {
+            prefs.settings.set(PK.darkMode, "ON")
+            prefs.settings.set(PK.pureBlack, true)
+        }
+        refreshTheme()
     }
 
-    func setSatanicMode(_ mode: String) {
-        let darkMode = mode == "OFF" ? "OFF" : "ON"
-        prefs.settings.set(PK.darkMode, darkMode)
-        prefs.settings.set(PK.pureBlack, mode == "ON")
-        UserDefaults.standard.set(darkMode, forKey: "darkMode")
-        UserDefaults.standard.set(mode == "ON", forKey: "pureBlack")
-        AppTheme.current.applyAppearance()
-        languageVersion += 1
+    func setThemeMode(_ mode: String) {
+        prefs.settings.set(PK.darkMode, mode == "DUSK" ? "ON" : mode)
+        if AppTheme.current == .satanic {
+            prefs.settings.set(PK.pureBlack, mode == "ON")
+        }
+        refreshTheme()
+    }
+
+    func refreshTheme() {
+        AppTheme.restore(from: prefs.settings)
+        themeVersion += 1
     }
 
     func setLanguage(_ code: String) {
@@ -205,8 +212,16 @@ final class AppEnvironment: ObservableObject {
 
     /// После восстановления резервной копии: настройки друзей и чатов перечитываются.
     func reloadAfterRestore() {
+        let language = prefs.settings.get(PK.appLanguage) ?? AppLanguage.systemDefault
+        if language != (AppLanguage.code ?? AppLanguage.systemDefault) {
+            UserDefaults.standard.set(language, forKey: "appLanguage")
+            languageVersion += 1
+        }
+        refreshTheme()
         friends.load()
         chats.refresh()
+        spotify.vkCatalog?.invalidate()
+        MainAccount.shared.accountReplaced()
         likes.reload()
         LibraryPins.shared.reload()
         BlockedTracks.shared.reload()

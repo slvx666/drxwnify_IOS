@@ -36,7 +36,7 @@ enum StarterPicks {
         min(1, max(0, Double(plays - blendFromPlays) / Double(grownPlays - blendFromPlays)))
     }
 
-    static func build(api: SpotifyAPI, hideExplicit: Bool) async -> Shown? {
+    static func build(api: SpotifyAPI, hideExplicit: Bool, preview: @MainActor (Shown) -> Void) async -> Shown? {
         let reviews = await NightReviews.shared.offline()
         Task.detached { await NightReviews.shared.refreshOnce() }
         if reviews.isEmpty { return nil }
@@ -76,6 +76,11 @@ enum StarterPicks {
             }
         }
         let today = Array(albums.filter { $0.0.rating > todayMinRating }.shuffled().prefix(todayCount).map { $0.1 })
+
+        // The remaining rows require many more requests. Show playable albums immediately.
+        if !grid.isEmpty || !today.isEmpty {
+            await preview(Shown(grid: grid, today: today, genreRows: [], artistRows: [], artists: []))
+        }
 
         var seenIds = Set<String>()
         let siteArtists: [(id: String, name: String, genres: [String])] = albums.compactMap { review, album in

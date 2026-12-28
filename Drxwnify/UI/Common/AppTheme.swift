@@ -1,75 +1,60 @@
 import SwiftUI
 import UIKit
 
-/// Темы приложения (THEME-003, `ui/theme/AppThemes.kt`, настройка `appThemePreset`): тёмные палитры Android —
-/// цвет акцента, фон, поверхности и текст; Gruvbox и Linux — моноширинный шрифт. Стандартная — системная.
-enum AppTheme: String, CaseIterable, Identifiable {
-    case standard = "STANDARD", gruvbox = "GRUVBOX", linux = "LINUX", sakura = "SAKURA", synthwave = "SYNTHWAVE", catppuccin = "CATPPUCCIN", monochrome = "MONOCHROME"
-    case satanic = "SATANIC", gothic = "GOTHIC", street = "STREET", breakcore = "BREAKCORE"
-
-    var id: String { rawValue }
-
-    var titleKey: String { "app_theme_" + rawValue.lowercased() }
-    var descriptionKey: String { titleKey + "_desc" }
-    var isExperimental: Bool {
-        switch self {
-        case .satanic, .gothic, .street, .breakcore: return true
-        default: return false
-        }
+extension AppTheme {
+    static func restore(from store: TypedStore) {
+        let defaults = UserDefaults.standard
+        defaults.set(store.get(PK.appThemePreset) ?? AppTheme.standard.rawValue, forKey: "appThemePreset")
+        defaults.set(store.get(PK.darkMode) ?? "AUTO", forKey: "darkMode")
+        defaults.set(store.get(PK.pureBlack) ?? false, forKey: "pureBlack")
+        defaults.set(store.get(PK.themeAnimations) ?? true, forKey: "themeAnimations")
+        defaults.set(store.get(PK.pureBlackMiniPlayer) ?? false, forKey: "pureBlackMiniPlayer")
+        current.applyAppearance()
     }
 
-    struct Palette {
-        var accent: UInt32
-        var background: UInt32
-        var surface: UInt32
-        var text: UInt32
-        var secondaryText: UInt32
+    static var mode: String { UserDefaults.standard.string(forKey: "darkMode") ?? "AUTO" }
+    static var pureBlack: Bool { UserDefaults.standard.bool(forKey: "pureBlack") }
+    var shade: Shade {
+        shade(mode: Self.mode, pureBlack: Self.pureBlack, systemDark: UIScreen.main.traitCollection.userInterfaceStyle == .dark)
     }
 
-    /// Тёмные схемы из `AppThemes.kt` (primary, background, surfaceVariant, onSurface, onSurfaceVariant).
-    var palette: Palette? {
-        switch self {
-        case .standard: return nil
-        case .gruvbox: return Palette(accent: 0xFABD2F, background: 0x282828, surface: 0x3C3836, text: 0xEBDBB2, secondaryText: 0xBDAE93)
-        case .linux: return Palette(accent: 0xFABD2F, background: 0x1D2021, surface: 0x32302F, text: 0xEBDBB2, secondaryText: 0xA89984)
-        case .sakura: return Palette(accent: 0xF4A7BB, background: 0x1C171F, surface: 0x3A2E38, text: 0xF2E4EA, secondaryText: 0xD6C1CB)
-        case .synthwave: return Palette(accent: 0xFF4FA8, background: 0x1A1033, surface: 0x34265A, text: 0xF3E8FF, secondaryText: 0xCBB8EE)
-        case .catppuccin: return Palette(accent: 0xCBA6F7, background: 0x1E1E2E, surface: 0x313244, text: 0xCDD6F4, secondaryText: 0xBAC2DE)
-        case .monochrome: return Palette(accent: 0xFFFFFF, background: 0x0A0A0A, surface: 0x1F1F1F, text: 0xF2F2F2, secondaryText: 0xA8A8A8)
-        case .satanic:
-            switch satanicMode {
-            case "OFF": return Palette(accent: 0x0A0A0A, background: 0xD4CFC0, surface: 0xCEC7B4, text: 0x0A0A0A, secondaryText: 0x3F3C36)
-            case "DUSK": return Palette(accent: 0x0B0907, background: 0x8C836C, surface: 0x837962, text: 0x0B0907, secondaryText: 0x2C271F)
-            default: return Palette(accent: 0xD0D0D0, background: 0x080808, surface: 0x171717, text: 0xE5E5E5, secondaryText: 0xA0A0A0)
-            }
-        case .gothic: return Palette(accent: 0xB9A6C4, background: 0x0E0C10, surface: 0x221D27, text: 0xE6E0EA, secondaryText: 0xA69DAE)
-        case .street: return Palette(accent: 0xE38BD2, background: 0x121212, surface: 0x282828, text: 0xEDEDED, secondaryText: 0xA3A3A3)
-        case .breakcore: return Palette(accent: 0xA69BD6, background: 0x08080C, surface: 0x1B1B24, text: 0xE4E4EC, secondaryText: 0x9A9AB0)
-        }
-    }
-
-    var satanicMode: String {
-        guard self == .satanic else { return "ON" }
-        let mode = UserDefaults.standard.string(forKey: "darkMode") ?? "ON"
-        if mode == "OFF" { return "OFF" }
-        return UserDefaults.standard.bool(forKey: "pureBlack") ? "ON" : "DUSK"
-    }
+    var palette: Palette? { colors(shade) }
 
     var preferredColorScheme: ColorScheme? {
-        self == .satanic && satanicMode != "ON" ? .light : (palette == nil ? nil : .dark)
+        if Self.mode == "AUTO" && self != .satanic { return nil }
+        return shade == .night ? .dark : .light
     }
 
-    var monospaced: Bool { self == .gruvbox || self == .linux }
+    var ink: Color { palette.map { Color(UIColor(hex: $0.text)) } ?? .primary }
+    var softInk: Color { palette.map { Color(UIColor(hex: $0.secondaryText)) } ?? .secondary }
+    var hasArtwork: Bool { self != .standard }
     var headingFontName: String? {
         switch self {
-        case .satanic: return "Metal Mania"
+        case .satanic: return "MetalMania-Regular"
         case .gothic: return "True Gothic Cyr"
-        case .street: return "Rubik Wet Paint"
-        case .breakcore: return "Rubik Glitch"
+        case .street: return "RubikWetPaint-Regular"
+        case .breakcore: return "RubikGlitch-Regular"
         default: return nil
         }
     }
 
+    // Metal Mania doesn't contain Cyrillic. Match the Android fallback instead of substituting SF.
+    func heading(_ text: String, size: CGFloat = 22, relativeTo style: Font.TextStyle = .title3) -> Font {
+        if self == .satanic && text.unicodeScalars.contains(where: { (0x0400...0x052F).contains($0.value) }) {
+            return .custom("CormorantGaramond-Light", size: size + 2, relativeTo: style).weight(.bold)
+        }
+        if let face = headingFontName { return .custom(face, size: size, relativeTo: style) }
+        return .system(style, design: monospaced ? .monospaced : .default).weight(.bold)
+    }
+
+    var secondaryFont: Font {
+        if self == .gothic || self == .satanic {
+            return .custom("CormorantGaramond-Light", size: 19, relativeTo: .body).weight(.semibold)
+        }
+        return self == .linux ? .system(.body, design: .monospaced) : .body
+    }
+
+    var monospaced: Bool { self == .gruvbox || self == .linux }
     static var current: AppTheme {
         AppTheme(rawValue: UserDefaults.standard.string(forKey: "appThemePreset") ?? "") ?? .standard
     }
@@ -86,18 +71,27 @@ enum AppTheme: String, CaseIterable, Identifiable {
         return Color(red: Double(mix(16)), green: Double(mix(8)), blue: Double(mix(0)))
     }
 
-    static var rowBackground: Color { current.palette.map { Color(UIColor(hex: $0.background)) } ?? Color(.systemBackground) }
+    static var rowBackground: Color {
+        if pureBlack && current.shade == .night && !current.isExperimental { return .black }
+        return current.palette.map { Color(UIColor(hex: $0.background)) } ?? Color(.systemBackground)
+    }
+
+    var navigationFont: String? {
+        // The large and inline navigation titles contain localized strings, including Cyrillic.
+        self == .satanic && L("home").unicodeScalars.contains(where: { (0x0400...0x052F).contains($0.value) })
+            ? "CormorantGaramond-Light" : headingFontName
+    }
 
     /// Цвета UIKit-основы (списки, панели, навигация) — на них стоят экраны SwiftUI на iOS 15–25.
     func applyAppearance() {
         let tint = palette.map { UIColor(hex: $0.accent) }
-        let bg = palette.map { UIColor(hex: $0.background) }
+        let bg = palette.map { _ in UIColor(Self.rowBackground) }
         let surface = palette.map { UIColor(hex: $0.surface) }
         let text = palette.map { UIColor(hex: $0.text) }
         UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = tint
-        UITableView.appearance().backgroundColor = bg
+        UITableView.appearance().backgroundColor = hasArtwork ? .clear : bg
         UITableViewCell.appearance().backgroundColor = surface
-        UICollectionView.appearance().backgroundColor = bg
+        UICollectionView.appearance().backgroundColor = hasArtwork ? .clear : bg
 
         let nav = UINavigationBarAppearance()
         if let bg = bg {
@@ -115,7 +109,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
             nav.titleTextAttributes = [.foregroundColor: text]
             nav.largeTitleTextAttributes = [.foregroundColor: text]
         }
-        if let headingFontName, let titleFont = UIFont(name: headingFontName, size: 20), let largeFont = UIFont(name: headingFontName, size: 34) {
+        if let headingFontName = navigationFont, let titleFont = UIFont(name: headingFontName, size: 20), let largeFont = UIFont(name: headingFontName, size: 34) {
             nav.titleTextAttributes[.font] = titleFont
             nav.largeTitleTextAttributes[.font] = largeFont
         } else if monospaced {
@@ -143,6 +137,28 @@ enum AppTheme: String, CaseIterable, Identifiable {
         UITabBar.appearance().tintColor = tint
         UISwitch.appearance().onTintColor = tint
         UISlider.appearance().minimumTrackTintColor = tint
+
+        // UIAppearance only affects new instances. Repaint the visible navigation stack in place.
+        func update(_ controller: UIViewController) {
+            if let n = controller as? UINavigationController {
+                n.navigationBar.standardAppearance = nav
+                n.navigationBar.compactAppearance = nav
+                n.navigationBar.scrollEdgeAppearance = nav
+                n.navigationBar.tintColor = tint
+            }
+            if let tabs = controller as? UITabBarController {
+                tabs.tabBar.standardAppearance = tab
+                tabs.tabBar.scrollEdgeAppearance = tab
+                tabs.tabBar.tintColor = tint
+            }
+            controller.children.forEach(update)
+            if let presented = controller.presentedViewController { update(presented) }
+        }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows where window.isKeyWindow {
+                if let root = window.rootViewController { update(root) }
+            }
+        }
     }
 }
 
@@ -154,26 +170,27 @@ extension UIColor {
 
 /// Тема на корне: акцент, фон экранов на `ScrollView` и шрифт.
 struct ThemedRoot: ViewModifier {
-    let theme: AppTheme
+    @AppStorage("appThemePreset") private var theme: AppTheme = .standard
+    @AppStorage("darkMode") private var mode = "AUTO"
+    @AppStorage("pureBlack") private var pureBlack = false
+    @Environment(\.colorScheme) private var systemScheme
 
     func body(content: Content) -> some View {
         content
             .preferredColorScheme(theme.preferredColorScheme)
             .accentColor(theme.accent)
-            .font(theme.monospaced ? .system(.body, design: .monospaced) : .body)
-            .background(
-                ZStack {
-                    theme.palette.map { Color(UIColor(hex: $0.background)) } ?? Color(.systemBackground)
-                    ExperimentalThemeBackground(theme: theme)
-                }
-                .ignoresSafeArea()
-            )
+            .tint(theme.accent)
+            .font(theme == .linux ? .system(.body, design: .monospaced) : .body)
+            .background(AppTheme.rowBackground.ignoresSafeArea())
+            .onChange(of: systemScheme) { _ in
+                if AppTheme.mode == "AUTO" { theme.applyAppearance() }
+            }
     }
 }
 
 extension View {
     /// Строка простого списка в цвет фона темы.
-    func themedRow() -> some View { listRowBackground(AppTheme.rowBackground) }
+    func themedRow() -> some View { listRowBackground(AppTheme.current.hasArtwork ? Color.clear : AppTheme.rowBackground) }
 }
 
 /// Строки сгруппированного списка в цвете карточек темы. На iOS 16+ списки сделаны на UICollectionView,
@@ -183,15 +200,17 @@ struct ThemedRows<Content: View>: View {
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        Group { content }.listRowBackground(AppTheme.cardBackground)
+        Group { content }.listRowBackground(AppTheme.cardBackground?.opacity(AppTheme.current.isExperimental ? 0.84 : 1))
     }
 }
 
 /// Фон сгруппированного списка — фон темы (iOS 16+; раньше его красил `UITableView.appearance()`).
 struct ThemedListBackground: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 16.0, *), let p = AppTheme.current.palette {
-            content.scrollContentBackground(.hidden).background(Color(UIColor(hex: p.background)).ignoresSafeArea())
+        if #available(iOS 16.0, *), AppTheme.current.hasArtwork {
+            content.scrollContentBackground(.hidden).background(ThemeBackdrop(.home))
+        } else if AppTheme.current.hasArtwork {
+            content.background(ThemeBackdrop(.home))
         } else {
             content
         }
@@ -208,7 +227,9 @@ enum LibraryAccent {
     static func color(_ source: CatalogSource? = MainAccount.shared.main) -> Color {
         guard let s = source else { return .accentColor }
         let hex: UInt32
-        switch (AppTheme.current, s) {
+        let theme = AppTheme.current
+        if let accent = theme.accent, theme.isExperimental || theme == .monochrome || theme.shade == .day { return accent }
+        switch (theme, s) {
         case (.standard, .SPOTIFY): hex = 0x1ED760
         case (.standard, .YANDEX): hex = 0xFFCC00
         case (.standard, .VK): hex = 0x2787F5

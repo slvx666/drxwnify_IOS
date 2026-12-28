@@ -26,6 +26,7 @@ final class PlayerController: NSObject, ObservableObject {
     @Published private(set) var errorText: String?
     /// Откуда сейчас идёт звук (строка качества в плеере).
     @Published private(set) var serving: ProviderMatch?
+    @Published private(set) var sampleRateHz: Double?
     @Published private(set) var servingStream: AudioStream?
     @Published private(set) var servingLocal = false
     @Published private(set) var sleepTimerEnd: Date?
@@ -84,6 +85,59 @@ final class PlayerController: NSObject, ObservableObject {
     private let pathMonitor = NWPathMonitor()
     private let pathQueue = DispatchQueue(label: "com.drxwnify.player.net")
     private var hadNetworkFailure = false
+    private var recoveryStart: TimeInterval?
+    private var recoveryTask: Task<Void, Never>?
+    private var loadGeneration = 0
+    private var consecutiveFailures = 0
+
+    private func resetRecovery() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recoveryStart = nil
+    }
+
+    /// The same deadline covers lookup, AVPlayer startup and a retry of the same item.
+    private func watchSilence() {
+        guard wantsPlay, !hadNetworkFailure, let index = currentIndex, let id = current?.id else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let start = recoveryStart ?? now
+        recoveryStart = start
+        let generation = loadGeneration
+        recoveryTask?.cancel()
+        recoveryTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(max(0, 30 - (now - start)) * 1_000_000_000)) }
+            catch { return }
+            guard let self, self.loadGeneration == generation, self.currentIndex == index,
+                  self.current?.id == id, self.wantsPlay, !self.pendingRadioContinuation,
+                  self.player.timeControlStatus != .playing else { return }
+            self.recover(index, message: PlaybackTrouble.explain(URLError(.timedOut)), timedOut: true)
+        }
+    }
+
+    private func recover(_ index: Int, message: String, timedOut: Bool = false, broken: ProviderMatch? = nil) {
+        guard currentIndex == index else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = timedOut ? 30 : now - (recoveryStart ?? now)
+        let action = PlaybackRecoveryRules.action(offline: !servingLocal && pathMonitor.currentPath.status == .unsatisfied,
+                                                   retried: retriedCurrent, elapsed: elapsed)
+        AudioDiagnostics.shared.log("RECOVER", "\(action) after \(Int(elapsed))s: \(message)")
+        switch action {
+        case .waitForNetwork:
+            loadTask?.cancel()
+            resetRecovery()
+            hadNetworkFailure = true
+            player.pause()
+            isLoading = false
+            isPlaying = false
+            errorText = message
+            endBackgroundTask()
+            updateNowPlaying()
+        case .retry where wantsPlay:
+            load(index, autoplay: true, startAt: position, isRetry: true, broken: broken)
+        default:
+            fail(message, index: index)
+        }
+    }
 
     init(engine: AudioFallbackEngine, database: AppDatabase, settings: TypedStore) {
         self.engine = engine
@@ -162,6 +216,8 @@ final class PlayerController: NSObject, ObservableObject {
     /// Один трек без контекста продолжается радио, как `SpotifyQueue` на Android.
     func play(_ tracks: [Track], startIndex: Int = 0, title: String? = nil, shuffled: Bool? = nil, origin: Origin? = nil) {
         guard !tracks.isEmpty else { return }
+        consecutiveFailures = 0
+        dropPreload()
         queue = tracks
         queueTitle = title
         RecommendedTracks.shared.clear()
@@ -181,7 +237,11 @@ final class PlayerController: NSObject, ObservableObject {
             shuffle = s
             settings.set(PK.shuffleMode, s)
         }
-        let start = shuffled == true ? Int.random(in: 0..<tracks.count) : min(max(0, startIndex), tracks.count - 1)
+        let useShuffle = shuffled ?? ((settings.get(PK.persistentShuffleAcrossQueues) ?? false) ? shuffle : false)
+        if useShuffle != shuffle && shuffled == nil {
+            shuffle = useShuffle
+        }
+        let start = useShuffle ? Int.random(in: 0..<tracks.count) : min(max(0, startIndex), tracks.count - 1)
         rebuildShuffle(first: start)
         load(start, autoplay: true)
     }
@@ -261,6 +321,11 @@ final class PlayerController: NSObject, ObservableObject {
     }
 
     func clearQueue() {
+        loadGeneration += 1
+        resetRecovery()
+        hadNetworkFailure = false
+        consecutiveFailures = 0
+        endBackgroundTask()
         recordHistoryIfNeeded()
         loadTask?.cancel()
         dropPreload()
@@ -279,6 +344,7 @@ final class PlayerController: NSObject, ObservableObject {
         position = 0
         duration = 0
         serving = nil
+        sampleRateHz = nil
         servingStream = nil
         updateNowPlaying()
         scheduleSave()
@@ -294,7 +360,9 @@ final class PlayerController: NSObject, ObservableObject {
     /// Автодогрузка (PLAY-007): за два трека до конца очередь продолжает радио. Выключается настройкой
     /// «Автодогрузка» и, если включено «не догружать при повторе всего», повтором всего.
     private func extendIfNeeded() {
-        guard let radio = radio, !extending, let c = currentIndex, settings.get(PK.autoLoadMore) ?? true else { return }
+        guard let radio = radio, !extending, let c = currentIndex,
+              settings.get(PK.autoLoadMore) ?? true,
+              settings.get(PK.similarContent) ?? true else { return }
         if repeatMode == .all && (settings.get(PK.disableLoadMoreWhenRepeatAll) ?? false) { return }
         let position = shuffle ? (shuffleOrder.firstIndex(of: c) ?? 0) : c
         guard queue.count - position - 1 <= 2 else { return }
@@ -350,9 +418,18 @@ final class PlayerController: NSObject, ObservableObject {
             shuffleOrder = []
             return
         }
-        var rest = Array(queue.indices).filter { $0 != first }
-        rest.shuffle()
-        shuffleOrder = [first] + rest
+        let rest = Array(queue.indices).filter { $0 != first }
+        if settings.get(PK.shufflePlaylistFirst) ?? false {
+            var base = rest.filter { !RecommendedTracks.shared.isRecommended(queue[$0].id) }
+            var rec = rest.filter { RecommendedTracks.shared.isRecommended(queue[$0].id) }
+            base.shuffle()
+            rec.shuffle()
+            shuffleOrder = [first] + base + rec
+        } else {
+            var all = rest
+            all.shuffle()
+            shuffleOrder = [first] + all
+        }
     }
 
     func cycleRepeat() {
@@ -394,12 +471,14 @@ final class PlayerController: NSObject, ObservableObject {
     func resume(reason: String = "play pressed (app, notification or headset)") {
         guard let c = currentIndex else { return }
         errorText = nil
-        if currentItem == nil || currentItem?.status == .failed || (currentAudio?.stream.expiresAt ?? .distantFuture) < Date() {
+        consecutiveFailures = 0
+        if hadNetworkFailure || currentItem == nil || currentItem?.status == .failed || (currentAudio?.stream.expiresAt ?? .distantFuture) < Date() {
             load(c, autoplay: true, startAt: position)
             return
         }
         if duration > 0 && position >= duration - 0.5 { player.seek(to: .zero) }
         wantsPlay = true
+        watchSilence()
         AudioDiagnostics.shared.log("RESUME", "'\(current?.title ?? "?")' at \(Int(position))s — \(reason)")
         activateSession()
         startPlayer()
@@ -407,6 +486,9 @@ final class PlayerController: NSObject, ObservableObject {
 
     func pause(reason: String = "pause pressed (app, notification or headset)") {
         wantsPlay = false
+        loadGeneration += 1
+        resetRecovery()
+        endBackgroundTask()
         pendingRadioContinuation = false
         AudioDiagnostics.shared.log("PAUSE", "'\(current?.title ?? "?")' at \(Int(position))s — \(reason)")
         player.pause()
@@ -474,13 +556,19 @@ final class PlayerController: NSObject, ObservableObject {
         guard queue.indices.contains(index) else { return }
         recordHistoryIfNeeded()
         loadTask?.cancel()
+        loadGeneration += 1
+        let generation = loadGeneration
+        endBackgroundTask()
+        if !isRetry || hadNetworkFailure { resetRecovery() }
+        hadNetworkFailure = false
         let track = queue[index]
         currentIndex = index
         pendingRadioContinuation = false
-        position = startAt
         duration = Double(track.durationMs) / 1000
+        position = duration > 0 ? min(startAt, duration) : startAt
         errorText = nil
         wantsPlay = autoplay
+        watchSilence()
         if BlockedTracks.shared.isBlocked(track) {
             fail(L("ios_track_blocked"), index: index)
             return
@@ -516,7 +604,9 @@ final class PlayerController: NSObject, ObservableObject {
         currentItem = nil
         currentAudio = nil
         serving = nil
+        sampleRateHz = nil
         servingStream = nil
+        servingLocal = false
         isLoading = true
         updateNowPlaying()
         beginBackgroundTask()
@@ -535,7 +625,7 @@ final class PlayerController: NSObject, ObservableObject {
                 if Task.isCancelled { return }
                 let resolved = audio
                 await MainActor.run {
-                    guard self.currentIndex == index, self.queue.indices.contains(index), self.queue[index].id == track.id else { return }
+                    guard !Task.isCancelled, self.loadGeneration == generation, self.currentIndex == index, self.queue.indices.contains(index), self.queue[index].id == track.id else { return }
                     // Рекомендованный трек ниже 120 kbps не играет (PLAY-010): дальше следующий.
                     if !resolved.isLocal, RecommendedTracks.shared.tooLow(track.id, bitrate: resolved.stream.bitrate) {
                         self.endBackgroundTask()
@@ -561,21 +651,14 @@ final class PlayerController: NSObject, ObservableObject {
                 let message = PlaybackTrouble.explain(error)
                 AudioDiagnostics.shared.log("FAIL", "\(track.artistNames) — \(track.title): \(message)")
                 await MainActor.run {
-                    guard self.currentIndex == index else { return }
-                    if isNetErr {
-                        self.hadNetworkFailure = true
-                        self.isLoading = false
-                        self.isPlaying = false
-                        self.errorText = message
-                        self.pendingVersionSwitch = false
-                        self.versionStatus = nil
-                        self.endBackgroundTask()
-                        self.updateNowPlaying()
-                        return
-                    }
+                    guard !Task.isCancelled, self.loadGeneration == generation, self.currentIndex == index else { return }
                     self.pendingVersionSwitch = false
                     self.versionStatus = nil
                     self.endBackgroundTask()
+                    if isNetErr || self.pathMonitor.currentPath.status == .unsatisfied {
+                        self.recover(index, message: message)
+                        return
+                    }
                     self.fail(message, index: index)
                 }
             }
@@ -615,6 +698,7 @@ final class PlayerController: NSObject, ObservableObject {
         currentItem = item
         currentAudio = audio
         serving = audio.match
+        sampleRateHz = nil
         servingStream = audio.stream
         servingLocal = audio.isLocal
         hadNetworkFailure = false
@@ -650,20 +734,30 @@ final class PlayerController: NSObject, ObservableObject {
                 load(index, autoplay: play, startAt: at, isRetry: true)
                 return
             }
-            if d.isFinite && d > 0 { duration = d }
+            if d.isFinite && d > 0 {
+                let expected = Double(current?.durationMs ?? 0) / 1000
+                // Guard against AVFoundation reporting doubled duration (2x) for certain HLS/VBR streams.
+                if expected > 10 && abs(d - expected * 2) / expected < 0.08 {
+                    duration = expected
+                } else {
+                    duration = d
+                }
+            }
             updateNowPlaying()
-            // Источник не сообщил битрейт и замер по размеру не удался — берём оценку AVFoundation.
-            if (servingStream?.bitrate ?? 0) <= 0 {
-                let asset = item.asset
-                asset.loadValuesAsynchronously(forKeys: ["tracks"]) { [weak self] in
-                    let rate = asset.tracks(withMediaType: .audio).first?.estimatedDataRate ?? 0
-                    guard rate > 0 else { return }
-                    DispatchQueue.main.async {
-                        guard let self = self, item === self.currentItem, (self.servingStream?.bitrate ?? 0) <= 0 else { return }
-                        let kbps = PlayerController.roundKbps(Double(rate) / 1000)
-                        self.servingStream?.bitrate = kbps * 1000
-                        self.currentAudio?.stream.bitrate = kbps * 1000
-                    }
+            Task { [weak self, weak item] in
+                guard let asset = item?.asset,
+                      let tracks = try? await asset.loadTracks(withMediaType: .audio),
+                      let track = tracks.first else { return }
+                let formats = try? await track.load(.formatDescriptions)
+                let rate = try? await track.load(.estimatedDataRate)
+                guard let self, let item, item === self.currentItem else { return }
+                if let format = formats?.first,
+                   let hz = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee.mSampleRate,
+                   hz.isFinite, hz > 0 { self.sampleRateHz = hz }
+                if let rate, rate.isFinite, rate > 0, (self.servingStream?.bitrate ?? 0) <= 0 {
+                    let kbps = PlayerController.roundKbps(Double(rate) / 1000)
+                    self.servingStream?.bitrate = kbps * 1000
+                    self.currentAudio?.stream.bitrate = kbps * 1000
                 }
             }
         case .failed:
@@ -676,27 +770,21 @@ final class PlayerController: NSObject, ObservableObject {
     /// Поток сломался: один раз пробуем другую версию, потом — следующий трек.
     private func playbackFailed() {
         guard let c = currentIndex, current != nil else { return }
-        let at = position
-        if let error = currentItem?.error, PlaybackRecoveryRules.isNetworkError(error) {
-            hadNetworkFailure = true
-            isLoading = false
-            isPlaying = false
-            errorText = PlaybackTrouble.explain(error)
-            updateNowPlaying()
-            return
-        }
-        if let error = currentItem?.error as NSError? {
-            AudioDiagnostics.shared.log("STREAM", "\(error.domain) \(error.code)")
-        }
-        if !retriedCurrent {
-            load(c, autoplay: wantsPlay, startAt: at, isRetry: true, broken: currentAudio?.match)
-        } else {
-            fail(L("ios_audio_stream_failed"), index: c)
-        }
+        let error = currentItem?.error
+        let transient = error.map(PlaybackRecoveryRules.isNetworkError) ?? false
+        recover(c, message: error.map { PlaybackTrouble.explain($0) } ?? L("ios_audio_stream_failed"),
+                broken: transient ? nil : currentAudio?.match)
     }
 
     private func fail(_ message: String, index: Int) {
         guard currentIndex == index else { return }
+        let requested = wantsPlay
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadTask?.cancel()
+        resetRecovery()
+        endBackgroundTask()
+        if requested { consecutiveFailures += 1 }
         isLoading = false
         wantsPlay = false
         isPlaying = false
@@ -706,15 +794,71 @@ final class PlayerController: NSObject, ObservableObject {
         currentItem = nil
         currentAudio = nil
         serving = nil
+        sampleRateHz = nil
         servingStream = nil
         servingLocal = false
         updateNowPlaying()
         errorText = message
+        if PlaybackRecoveryRules.shouldAdvance(requested: requested, enabled: settings.get(PK.autoSkipNextOnError) ?? true,
+                                               failures: consecutiveFailures, count: queue.count), hasNext {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self = self, self.loadGeneration == generation, self.currentIndex == index, !self.isPlaying else { return }
+                self.skipNext()
+            }
+        }
     }
 
     // MARK: - Скорость
 
+    private var targetBaseVolume: Float {
+        let userVol = settings.get(PK.playerVolume) ?? 1
+        let normalized = settings.get(PK.audioNormalization) ?? false
+        return normalized ? userVol * 0.78 : userVol
+    }
+
+    private var crossfadeActive: Bool {
+        settings.get(PK.crossfadeEnabled) ?? false
+    }
+
+    private var crossfadeDuration: Double {
+        max(1, min(12, Double(settings.get(PK.crossfadeDurationFloat) ?? 4)))
+    }
+
+    private var shouldCrossfadeIntoNext: Bool {
+        guard crossfadeActive else { return false }
+        let gapless = settings.get(PK.crossfadeGapless) ?? true
+        if gapless, let curAlbum = current?.albumId, !curAlbum.isEmpty,
+           let nextIdx = nextIndex(auto: true), queue.indices.contains(nextIdx),
+           queue[nextIdx].albumId == curAlbum {
+            return false
+        }
+        return true
+    }
+
+    private func fadeInVolume(duration fadeSec: Double) {
+        let target = targetBaseVolume
+        guard fadeSec > 0.1 else {
+            player.volume = target
+            return
+        }
+        let steps = 12
+        let stepDelay = fadeSec / Double(steps)
+        player.volume = target * 0.08
+        for i in 1...steps {
+            let level = target * (0.08 + 0.92 * Float(i) / Float(steps))
+            DispatchQueue.main.asyncAfter(deadline: .now() + stepDelay * Double(i)) { [weak self] in
+                guard let self, self.isPlaying || self.wantsPlay else { return }
+                self.player.volume = level
+            }
+        }
+    }
+
     private func startPlayer() {
+        if crossfadeActive {
+            fadeInVolume(duration: min(1.8, crossfadeDuration * 0.45))
+        } else {
+            player.volume = targetBaseVolume
+        }
         player.play()
         if playbackRate != 1 { player.rate = playbackRate }
     }
@@ -848,7 +992,7 @@ final class PlayerController: NSObject, ObservableObject {
                 return
             }
             await MainActor.run {
-                guard self.preloaded == nil, self.nextIndex(auto: true) == n, self.queue.indices.contains(n),
+                guard !Task.isCancelled, self.preloaded == nil, self.nextIndex(auto: true) == n, self.queue.indices.contains(n),
                       self.queue[n].id == track.id, let cur = self.currentItem else { return }
                 let item = self.makeItem(resolved)
                 if self.player.canInsert(item, after: cur) {
@@ -866,6 +1010,12 @@ final class PlayerController: NSObject, ObservableObject {
             let status = p.timeControlStatus
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                guard self.player.timeControlStatus == status else { return }
+                if status == .playing {
+                    self.resetRecovery()
+                } else if status == .waitingToPlayAtSpecifiedRate {
+                    self.watchSilence()
+                }
                 let wasPlaying = self.isPlaying
                 self.isPlaying = status == .playing
                 if self.isPlaying && !wasPlaying { self.autoSleepTimerIfDue() }
@@ -900,7 +1050,10 @@ final class PlayerController: NSObject, ObservableObject {
         }
         recordHistoryIfNeeded()
         preloaded = nil
+        resetRecovery()
+        loadGeneration += 1
         currentIndex = pre.index
+        watchSilence()
         position = 0
         duration = Double(queue[pre.index].durationMs) / 1000
         retriedCurrent = false
@@ -984,6 +1137,11 @@ final class PlayerController: NSObject, ObservableObject {
 
     private func tick(_ seconds: Double) {
         guard currentItem != nil, seconds.isFinite else { return }
+        if isPlaying && seconds > position {
+            consecutiveFailures = 0
+            retriedCurrent = false
+            if recoveryStart != nil { resetRecovery() }
+        }
         position = seconds
         if isPlaying, !sponsorSegments.isEmpty,
            let seg = SponsorBlockManager.shared.segmentToSkip(at: seconds, in: sponsorSegments),
@@ -1003,6 +1161,17 @@ final class PlayerController: NSObject, ObservableObject {
         if isPlaying, let last = lastTick {
             let d = now.timeIntervalSince(last)
             if d > 0 && d < 2 { playedSeconds += d }
+        }
+        if isPlaying, shouldCrossfadeIntoNext, duration > crossfadeDuration + 2 {
+            let remaining = duration - seconds
+            if remaining <= crossfadeDuration && remaining > 0.15 {
+                let ratio = Float(max(0.05, min(1.0, remaining / crossfadeDuration)))
+                player.volume = targetBaseVolume * ratio
+            } else if remaining > crossfadeDuration {
+                player.volume = targetBaseVolume
+            }
+        } else if isPlaying && sleepTimerEnd == nil {
+            player.volume = targetBaseVolume
         }
         lastTick = isPlaying ? now : nil
     }

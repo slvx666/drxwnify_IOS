@@ -11,12 +11,13 @@ final class RelayPool {
         "wss://nos.lol",
         "wss://relay.primal.net",
         "wss://nostr.mom",
+        "wss://purplerelay.com",
+        // Не за Cloudflare (синхронизировано с Android RelayPool.kt).
+        // Убраны: offchain.pub (web-of-trust), nostr-pub.wellorder.net (503/умер).
         "wss://relay.snort.social",
-        // Не за Cloudflare: работают там, где его режут.
-        "wss://offchain.pub",
-        "wss://nostr.oxtr.dev",
-        "wss://nostr-pub.wellorder.net",
-        "wss://nostr.einundzwanzig.space",
+        "wss://relay.angor.io",
+        "wss://nostr-01.yakihonne.com",
+        "wss://relay.nostr.wirednet.jp",
     ]
 
     private static let idleClose: TimeInterval = 90
@@ -51,7 +52,11 @@ final class RelayPool {
     }
 
     private let queue = DispatchQueue(label: "drxw.relays")
-    private let session = URLSession(configuration: .default)
+    private var session: URLSession = {
+        let config = URLSessionConfiguration.default
+        ProxyConfig.apply(to: config)
+        return URLSession(configuration: config)
+    }()
     private var pool: [String: Relay] = [:]
     private var subscriptions: [String: Subscription] = [:]
     private var acks: [String: Ack] = [:]

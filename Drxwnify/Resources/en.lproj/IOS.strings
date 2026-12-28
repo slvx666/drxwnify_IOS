@@ -246,3 +246,28 @@
 
 "search_source_needs_setup" = "%1$@ is waiting for its private access grant";
 "source_status_needs_setup" = "access pending";
+
+"ios_mode_auto" = "Auto";
+"ios_mode_day" = "Light";
+"ios_mode_night" = "Dark";
+"satanic_dusk" = "Dusk";
+"slider_style" = "Slider style";
+"audio" = "Audio";
+"ios_proxy_hint" = "HTTP or SOCKS5. Format: host:port or socks5://host:port. Applies to app network requests.";
+"ios_proxy_saved" = "Proxy saved and applied";
+"ios_proxy_invalid" = "Invalid proxy address. Use host:port";
+"ios_icon_failed" = "Couldn’t change the app icon";
+"ios_theme_standard" = "System colors and typefaces";
+"ios_icon_unsupported" = "Alternate icons are unavailable on this device.";
+"ios_backup_inspecting" = "Checking the backup…";
+"ios_backup_preview" = "Backup preview";
+"ios_backup_skip_youtube" = "Skip YouTube sign-in";
+"ios_backup_skip_youtube_hint" = "The library will be restored. You’ll need to sign in again to access your YouTube account.";
+"ios_show_recognize_button" = "Show recognize music button";
+"ios_developer" = "Developer";
+"ios_website" = "Website";
+"ios_explore" = "Explore";
+"about_qr_hint" = "Scan the code to open Drxwnify releases on GitHub.";
+
+"ios_local_library" = "Local library";
+"ios_no_recommendations" = "Recommendations are currently unavailable";

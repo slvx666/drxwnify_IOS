@@ -115,6 +115,7 @@ final class DownloadManager: ObservableObject, @unchecked Sendable {
     }
 
     var totalBytes: Int { items.values.reduce(0) { $0 + $1.bytes } }
+    var downloadedCount: Int { items.count }
 
     var activeCount: Int { queue.count + running.count }
 

@@ -49,7 +49,7 @@ struct ChatReaction: Hashable {
     var state: Int
     var event: String?
 
-    var keyList: [String] { keys.components(separatedBy: "\n").filter { !$0.isEmpty } }
+    var keyList: [String] { ChatReactionRules.normalize(keys.components(separatedBy: "\n")) }
 }
 
 struct ChatPreview: Identifiable, Hashable {
@@ -575,7 +575,7 @@ final class ChatHub: ObservableObject {
         guard let me = me else { return }
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var cards = music
-        if cards.isEmpty, let (range, target) = Self.findLink(body) {
+        if cards.isEmpty, ChatVideoLink(body) == nil, let (range, target) = Self.findLink(body) {
             cards.append(ChatMusic(kind: target.kind, id: target.id, title: target.title ?? "", by: target.by ?? ""))
             body.removeSubrange(range)
             body = body.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -721,54 +721,91 @@ final class ChatHub: ObservableObject {
     // MARK: - Реакции (полный текущий набор, ≤ 3, с задержкой 1,2 с)
 
     func react(_ m: ChatMessage, key: String) {
-        guard let me = me, !m.deleted, let db = db else { return }
+        guard let me, m.owner == me, !m.deleted, let db, let key = ChatReactionRules.canonical(key) else { return }
         let old = reactions(m.peer)[m.id]?.first { $0.reactor == me }
-        var keys = old?.keyList ?? []
-        if let i = keys.firstIndex(of: key) { keys.remove(at: i) } else {
-            keys.append(key)
-            if keys.count > 3 { keys.removeFirst(keys.count - 3) }
-        }
-        let ts = max(Self.nowMs(), (old?.ts ?? 0) + 1)
-        try? db.write {
-            try $0.execute(sql: "INSERT OR REPLACE INTO reaction (owner, peer, msgId, reactor, keys, ts, state, event) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
-                           arguments: [me, m.peer, m.id, me, keys.joined(separator: "\n"), ts, ChatMessage.stateSending])
+        let previous = old?.keyList ?? []
+        let keys = ChatReactionRules.toggle(previous, key)
+        let ts = max(Self.nowMs(), min(old?.ts ?? 0, Int64.max - 1) + 1)
+        let row = ChatReaction(owner: me, peer: m.peer, msgId: m.id, reactor: me,
+                               keys: keys.joined(separator: "\n"), ts: ts, state: ChatMessage.stateSending, event: nil)
+        do {
+            try db.write {
+                try $0.execute(sql: "INSERT OR REPLACE INTO reaction (owner, peer, msgId, reactor, keys, ts, state, event) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                               arguments: [me, m.peer, m.id, me, row.keys, ts, row.state])
+            }
+        } catch { return }
+        if !previous.contains(key) {
+            var counts = ChatReactionRules.counts(store.string("reactionUse"))
+            counts[key] = min((counts[key] ?? 0) + 1, Int(Int32.max))
+            store.setString(JSON.string(counts), for: "reactionUse")
         }
         changed()
         let jobKey = m.peer + ":" + m.id
         reactionWork[jobKey]?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.reactionWork[jobKey] = nil
-            var content: JSONObject = ["t": Self.typeReact, "v": Self.protocolVersion, "id": m.id, "ts": ts, "r": keys]
-            content["ts"] = ts
-            guard let e = self.sign(m.peer, kind: Self.kindDM, content: content) else { return }
-            try? db.write {
-                try $0.execute(sql: "UPDATE reaction SET event = ? WHERE owner = ? AND peer = ? AND msgId = ? AND reactor = ?",
-                               arguments: [JSON.string(e.json), me, m.peer, m.id, me])
-            }
-            self.relays.publish(e) { _, ok, _ in
-                guard ok else { return }
-                try? db.write {
-                    try $0.execute(sql: "UPDATE reaction SET state = ? WHERE owner = ? AND peer = ? AND msgId = ? AND reactor = ? AND ts = ?",
-                                   arguments: [ChatMessage.stateSent, me, m.peer, m.id, me, ts])
-                }
-            }
+            self?.reactionWork[jobKey] = nil
+            self?.sendReaction(row)
         }
         reactionWork[jobKey] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.reactDebounce, execute: work)
     }
 
-    private func applyReaction(me: String, author: String, event: NostrEvent, o: JSONObject) {
-        guard let msgId = o.str("id"), let db = db else { return }
-        let ts = Int64(o.int("ts") ?? Int(event.createdAt * 1000))
-        let keys = ((o.arr("r") as? [String]) ?? []).prefix(3)
-        let old = (try? db.read { try Int64.fetchOne($0, sql: "SELECT ts FROM reaction WHERE owner = ? AND peer = ? AND msgId = ? AND reactor = ?", arguments: [me, author, msgId, author]) }) ?? nil
-        if let o = old, o >= ts { return }
-        try? db.write {
-            try $0.execute(sql: "INSERT OR REPLACE INTO reaction (owner, peer, msgId, reactor, keys, ts, state, event) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
-                           arguments: [me, author, msgId, author, keys.joined(separator: "\n"), ts, ChatMessage.stateReceived])
+    func retryReaction(_ row: ChatReaction) {
+        guard row.reactor == me, row.state == ChatMessage.stateFailed else { return }
+        setReactionState(row, ChatMessage.stateSending)
+        sendReaction(row)
+    }
+
+    private func sendReaction(_ row: ChatReaction) {
+        guard let me, me == row.owner, row.reactor == me, let db else { return }
+        let content: JSONObject = ["t": Self.typeReact, "v": Self.protocolVersion, "id": row.msgId, "ts": row.ts, "r": row.keyList]
+        guard let event = row.event.flatMap({ JSON.object($0) }).flatMap(NostrEvent.init(json:))
+            ?? sign(row.peer, kind: Self.kindDM, content: content) else {
+            setReactionState(row, ChatMessage.stateFailed)
+            return
         }
-        changed()
+        // A newer change or a deletion may have superseded the deferred send.
+        let current = try? db.write { d -> Bool in
+            try d.execute(sql: "UPDATE reaction SET event = ? WHERE owner = ? AND peer = ? AND msgId = ? AND reactor = ? AND ts = ? AND state = ?",
+                          arguments: [JSON.string(event.json), me, row.peer, row.msgId, me, row.ts, ChatMessage.stateSending])
+            return d.changesCount > 0
+        }
+        guard current == true else { return }
+        relays.publish(event) { [weak self] _, ok, _ in
+            if ok { self?.setReactionState(row, ChatMessage.stateSent) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.sendTimeout) { [weak self] in
+            self?.setReactionState(row, ChatMessage.stateFailed)
+        }
+    }
+
+    private func setReactionState(_ row: ChatReaction, _ state: Int) {
+        guard let db, row.owner == me else { return }
+        let updated = try? db.write { d -> Bool in
+            try d.execute(sql: "UPDATE reaction SET state = ? WHERE owner = ? AND peer = ? AND msgId = ? AND reactor = ? AND ts = ? AND state != ? AND state != ?",
+                          arguments: [state, row.owner, row.peer, row.msgId, row.reactor, row.ts, ChatMessage.stateSent, state])
+            return d.changesCount > 0
+        }
+        if updated == true { changed() }
+    }
+
+    private func applyReaction(me: String, author: String, event: NostrEvent, o: JSONObject) {
+        guard let msgId = o.str("id"), !msgId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              msgId.utf16.count <= 64, let raw = o.arr("r"), let db else { return }
+        let ts = ChatReactionRules.timestamp(o.int("ts").map { Int64($0) }, created: event.createdAt)
+        let keys = ChatReactionRules.normalize(raw.compactMap { $0 as? String })
+        let applied = try? db.write { d -> Bool in
+            if try Bool.fetchOne(d, sql: "SELECT deleted FROM message WHERE owner = ? AND peer = ? AND id = ?", arguments: [me, author, msgId]) == true { return false }
+            if let old = try Row.fetchOne(d, sql: "SELECT ts, event FROM reaction WHERE owner = ? AND peer = ? AND msgId = ? AND reactor = ?", arguments: [me, author, msgId, author]) {
+                let previous: Int64 = old["ts"]
+                let previousID: String? = old["event"]
+                if previous > ts || (previous == ts && (previousID ?? "") >= event.id) { return false }
+            }
+            try d.execute(sql: "INSERT OR REPLACE INTO reaction (owner, peer, msgId, reactor, keys, ts, state, event) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                          arguments: [me, author, msgId, author, keys.joined(separator: "\n"), ts, ChatMessage.stateReceived, event.id])
+            return true
+        }
+        if applied == true { changed() }
     }
 
     // MARK: - Собеседники: добавил ли меня, есть ли чаты

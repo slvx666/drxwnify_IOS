@@ -41,7 +41,8 @@ enum CrossCatalog {
     static func trackFor(_ target: CatalogSource, track: Track, api: SpotifyAPI, liked: Bool = false, retryMissing: Bool = false) async -> String? {
         let sourceId = track.catalogId ?? track.id
         guard !sourceId.isEmpty else { return nil }
-        if let catalogId = track.catalogId, CatalogSource.of(catalogId) == target { return catalogId }
+        if target == .VK, VkLibraryIndex.base(id: sourceId) != nil { return FallbackIds.catalogId(of: sourceId) ?? sourceId }
+        if let catalogId = track.catalogId, !catalogId.hasPrefix("src:"), CatalogSource.of(catalogId) == target { return catalogId }
         guard MainAccount.shared.isLinked(target) else { return nil }
         let key = "t:\(target.rawValue):\(sourceId)"
         if let known = defaults.string(forKey: key), !(retryMissing && known.isEmpty) {

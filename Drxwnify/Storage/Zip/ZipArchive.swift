@@ -54,7 +54,7 @@ final class ZipReader {
         var i = count - 22
         let stop = max(0, count - 22 - 65535)
         while i >= stop {
-            if u32(d, i) == 0x06054b50 { eocd = i; break }
+            if u32(d, i) == 0x06054b50 && i + 22 + u16(d, i + 20) == count { eocd = i; break }
             i -= 1
         }
         guard eocd >= 0 else { throw ZipError.notZip }
@@ -62,10 +62,13 @@ final class ZipReader {
         let cdOffset = u32(d, eocd + 16)
         if total == 0xFFFF || cdOffset == 0xFFFF_FFFF { throw ZipError.zip64Unsupported }
 
+        guard u16(d, eocd + 4) == 0, u16(d, eocd + 6) == 0, u16(d, eocd + 8) == total,
+              cdOffset + u32(d, eocd + 12) == eocd else { throw ZipError.badEntry("каталог") }
         var entries: [Entry] = []
+        var names = Set<String>()
         var p = cdOffset
         for _ in 0..<total {
-            guard p + 46 <= count, u32(d, p) == 0x02014b50 else { throw ZipError.badEntry("каталог") }
+            guard p + 46 <= eocd, u32(d, p) == 0x02014b50, u16(d, p + 8) & 1 == 0 else { throw ZipError.badEntry("каталог") }
             let method = u16(d, p + 10)
             let crc = UInt32(truncatingIfNeeded: u32(d, p + 16))
             let compSize = u32(d, p + 20)
@@ -74,14 +77,22 @@ final class ZipReader {
             let extraLen = u16(d, p + 30)
             let commentLen = u16(d, p + 32)
             let localOffset = u32(d, p + 42)
-            guard p + 46 + nameLen <= count else { throw ZipError.badEntry("каталог") }
+            guard p + 46 + nameLen + extraLen + commentLen <= eocd else { throw ZipError.badEntry("каталог") }
             let nameData = d.subdata(in: d.startIndex + p + 46 ..< d.startIndex + p + 46 + nameLen)
-            let name = String(data: nameData, encoding: .utf8) ?? String(decoding: nameData, as: UTF8.self)
+            guard let name = String(data: nameData, encoding: .utf8), !name.isEmpty,
+                  !name.utf8.contains(0), names.insert(name).inserted else { throw ZipError.badEntry("имя") }
+            guard localOffset + 30 <= cdOffset, u32(d, localOffset) == 0x04034b50,
+                  u16(d, localOffset + 8) == method, u16(d, localOffset + 6) & 1 == 0,
+                  u16(d, localOffset + 26) == nameLen,
+                  localOffset + 30 + nameLen + u16(d, localOffset + 28) + compSize <= cdOffset,
+                  d[(localOffset + 30)..<(localOffset + 30 + nameLen)].elementsEqual(nameData)
+            else { throw ZipError.badEntry(name) }
             if compSize == 0xFFFF_FFFF || uncompSize == 0xFFFF_FFFF { throw ZipError.zip64Unsupported }
             entries.append(Entry(name: name, method: method, crc: crc, compressedSize: compSize,
                                  uncompressedSize: uncompSize, localOffset: localOffset))
             p += 46 + nameLen + extraLen + commentLen
         }
+        guard p == eocd else { throw ZipError.badEntry("каталог") }
         return entries
     }
 
@@ -97,7 +108,10 @@ final class ZipReader {
     func read(_ e: Entry, sink: (UnsafeRawBufferPointer) throws -> Void) throws {
         let range = try payloadRange(e)
         var crc: UInt = 0
+        var written = 0
         func checked(_ chunk: UnsafeRawBufferPointer) throws {
+            written += chunk.count
+            guard written <= e.uncompressedSize else { throw ZipError.badEntry(e.name) }
             crc = UInt(crc32(uLong(crc), chunk.bindMemory(to: Bytef.self).baseAddress, uInt(chunk.count)))
             try sink(chunk)
         }
@@ -115,12 +129,13 @@ final class ZipReader {
         default:
             throw ZipError.unsupportedMethod(e.method)
         }
+        guard written == e.uncompressedSize else { throw ZipError.badEntry(e.name) }
         if UInt32(truncatingIfNeeded: crc) != e.crc { throw ZipError.crcMismatch(e.name) }
     }
 
     func data(for e: Entry) throws -> Data {
         var out = Data()
-        out.reserveCapacity(e.uncompressedSize)
+        out.reserveCapacity(min(1 << 20, e.uncompressedSize))
         try read(e) { out.append(contentsOf: $0) }
         return out
     }
@@ -184,6 +199,8 @@ final class ZipWriter {
 
     func add(name: String, data input: Data) throws {
         let nameBytes = Array(name.utf8)
+        guard nameBytes.count <= Int(UInt16.max), records.count < 65534,
+              input.count < 0xFFFF_FFFF, offset < 0xFFFF_FFFF else { throw ZipError.zip64Unsupported }
         let start = offset
         let placeholder = localHeader(name: nameBytes, crc: 0, comp: 0, uncomp: 0)
         try handle.write(contentsOf: Data(placeholder))
@@ -253,8 +270,8 @@ enum Deflate {
         let outBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: outSize)
         defer { outBuf.deallocate() }
 
-        let slice = input.subdata(in: range)
-        try slice.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+        try input.withUnsafeBytes { (all: UnsafeRawBufferPointer) in
+            let raw = UnsafeRawBufferPointer(rebasing: all[(range.lowerBound - input.startIndex)..<(range.upperBound - input.startIndex)])
             let empty = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
             defer { empty.deallocate() }
             streamPtr.pointee.src_ptr = raw.bindMemory(to: UInt8.self).baseAddress.map { UnsafePointer($0) } ?? UnsafePointer(empty)

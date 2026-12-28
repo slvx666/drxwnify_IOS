@@ -117,7 +117,8 @@ final class LocalLikes {
                 }
         }) ?? []
         let now = Date().timeIntervalSince1970
-        let due = liked.filter { track in
+        let visible = api.vkCatalog?.choices.visibleLikes(liked) ?? liked
+        let due = visible.filter { track in
             guard LocalLikeRules.isCandidate(track.id, catalogId: track.catalogId) else { return false }
             guard let entry = lock.withLockedValue({ entries[track.id] }), entry.main == main.rawValue else { return true }
             return entry.twin == nil && now - entry.searchedAt >= retryInterval

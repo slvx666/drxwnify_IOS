@@ -29,12 +29,33 @@ struct MiniPlayerView: View {
                     .padding(.leading, 12).padding(.trailing, 12)
                     .frame(height: Self.classicHeight)
                     .background(BlurView(style: .systemChromeMaterial))
+                    .background(miniFill)
+                    .overlay(SatanicOrnament("mini_player_frame"))
                     .overlay(Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 0.5), alignment: .top)
             case .accessory:
                 row
                     .cappedDynamicType(.large)
                     .padding(.horizontal, 10)
+                    .background(miniFill.clipShape(Capsule()))
+                    .overlay(SatanicOrnament("mini_player_frame").opacity(0.68).clipShape(Capsule()))
             }
+        }
+    }
+
+    @EnvironmentObject private var env: AppEnvironment
+    @AppStorage("pureBlackMiniPlayer") private var pureBlackMiniPlayer = false
+    private var miniBgStyle: String {
+        env.prefs.settings.get(PK.miniPlayerBackgroundStyle) ?? "DEFAULT"
+    }
+    private var miniFill: Color {
+        switch miniBgStyle {
+        case "TRANSPARENT": return .clear
+        case "PURE_BLACK": return .black
+        case "BLUR": return (AppTheme.cardBackground ?? Color(.secondarySystemBackground)).opacity(0.45)
+        case "GRADIENT": return (AppTheme.current.accent ?? Color.accentColor).opacity(0.18)
+        default:
+            if pureBlackMiniPlayer && AppTheme.current.shade == .night { return .black }
+            return AppTheme.cardBackground?.opacity(0.76) ?? .clear
         }
     }
 
@@ -86,7 +107,7 @@ struct MiniPlayerView: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(player.current?.title ?? "")
-                        .font(.subheadline.weight(.semibold))
+                        .font(AppTheme.current.heading(player.current?.title ?? "", size: 17, relativeTo: .subheadline))
                         .lineLimit(1)
                     Text(player.errorText ?? player.current?.artistNames ?? "")
                         .font(.caption)
@@ -115,7 +136,9 @@ struct MiniPlayerView: View {
                     downloadButton
                 }
                 Button(action: toggleLike) {
-                    miniActionLabel(isLiked ? "heart.fill" : "heart", tint: isLiked ? .red : .primary)
+                    ThemeLikeIcon(liked: isLiked, size: style == .accessory ? 16 : 18)
+                        .frame(width: actionSize, height: actionSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PlainButtonStyle())
                 .accessibility(label: Text(L("like")))

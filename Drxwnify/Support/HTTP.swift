@@ -20,16 +20,31 @@ enum HTTP {
         }
     }
 
+    private static let sessionLock = NSLock()
+    private static var cachedSession: URLSession?
+    private static var cachedProxyRevision = -1
+
     /// Сессия без системного хранилища cookie: cookie задаём сами, заголовком.
-    static let session: URLSession = {
+    /// Пересобирается автоматически, если изменились настройки прокси.
+    static var session: URLSession {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        let rev = ProxyConfig.currentRevision
+        if let existing = cachedSession, cachedProxyRevision == rev {
+            return existing
+        }
         let config = URLSessionConfiguration.default
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.urlCache = nil
         config.timeoutIntervalForRequest = 30
-        return URLSession(configuration: config)
-    }()
+        ProxyConfig.apply(to: config)
+        let built = URLSession(configuration: config)
+        cachedSession = built
+        cachedProxyRevision = rev
+        return built
+    }
 
     static func send(_ request: URLRequest, session: URLSession = HTTP.session) async throws -> Response {
         let box = TaskBox()

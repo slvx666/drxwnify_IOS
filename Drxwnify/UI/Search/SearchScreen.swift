@@ -26,6 +26,7 @@ struct SearchScreen: View {
     /// Жанр, открытый с плитки. Один скрытый переход на весь список: `NavigationLink` в каждой плитке
     /// на iOS 26 рисует шеврон «›» справа от каждой плитки.
     @State private var openGenre: String?
+    @State private var openBrowse: (id: String, title: String)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,11 +53,13 @@ struct SearchScreen: View {
         .rootTitle(L("search")) {
             HStack(spacing: 0) {
                 sourceMenu
-                NavigationLink(destination: RecognitionScreen()) {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.accentColor)
-                        .frame(width: 36, height: 36)
+                if env.prefs.settings.get(PK.showRecognizeButton) ?? true {
+                    NavigationLink(destination: RecognitionScreen()) {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.accentColor)
+                            .frame(width: 36, height: 36)
+                    }
                 }
                 TopBarIcons()
             }
@@ -162,7 +165,7 @@ struct SearchScreen: View {
         List {
             if !model.history.isEmpty {
                 HStack {
-                    Text(L("search_history")).font(.headline)
+                    Text(L("search_history")).font(AppTheme.current.heading(L("search_history"), size: 20, relativeTo: .headline))
                     Spacer()
                     Button(action: { confirmClear = true }) { Image(systemName: "trash").foregroundColor(.secondary) }
                         .buttonStyle(BorderlessButtonStyle())
@@ -187,7 +190,33 @@ struct SearchScreen: View {
                     .themedRow()
                 }
             }
-            Text(L("ios_search_genres")).font(.headline).padding(.top, 10).listRowBackground(Color.clear)
+            HStack(spacing: 10) {
+                Button(action: { openBrowse = ("FEmusic_explore", L("ios_explore")) }) {
+                    Label(L("ios_explore"), systemImage: "safari")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
+                        .padding(.horizontal, 8)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.secondary.opacity(0.14)))
+                }
+                .buttonStyle(PlainButtonStyle())
+                Button(action: { openBrowse = ("FEmusic_moods_and_genres", L("mood_and_genres")) }) {
+                    Label(L("mood_and_genres"), systemImage: "sparkles")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
+                        .padding(.horizontal, 8)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.secondary.opacity(0.14)))
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparatorHiddenCompat()
+            Text(L("ios_search_genres")).font(AppTheme.current.heading(L("ios_search_genres"), size: 20, relativeTo: .headline)).padding(.top, 10).listRowBackground(Color.clear)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(Self.genres, id: \.0) { g, color in
                     Button(action: { openGenre = g }) {
@@ -203,8 +232,12 @@ struct SearchScreen: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .transparentThemeList()
         .background(NavigationLink(destination: GenreScreen(genre: openGenre ?? ""),
                                    isActive: Binding(get: { openGenre != nil }, set: { if !$0 { openGenre = nil } })) { EmptyView() }
+                        .opacity(0))
+        .background(NavigationLink(destination: YtmBrowseScreen(browseId: openBrowse?.id ?? "FEmusic_explore", title: openBrowse?.title ?? L("ios_explore")),
+                                   isActive: Binding(get: { openBrowse != nil }, set: { if !$0 { openBrowse = nil } })) { EmptyView() }
                         .opacity(0))
         .confirmationDialog(L("clear_search_history"), isPresented: $confirmClear, titleVisibility: .visible) {
             Button(L("clear_search_history"), role: .destructive) { model.clearHistory() }
@@ -343,6 +376,7 @@ struct SearchScreen: View {
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }
         .listStyle(PlainListStyle())
+        .transparentThemeList()
     }
 
     @ViewBuilder private var sourceResults: some View {

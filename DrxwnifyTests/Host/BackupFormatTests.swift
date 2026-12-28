@@ -14,7 +14,8 @@ func testBackupFormat(fixture: URL, outZip: URL) throws {
     let cover = try zip.data(for: entry("covers/cover_1.jpg"))
     expect(cover.count == 256 * 40 && cover[255] == 255 && cover[256] == 0, "обложка распакована побайтно")
 
-    let dbURL = FileManager.default.temporaryDirectory.appendingPathComponent("host-test-song.db")
+    let dbURL = FileManager.default.temporaryDirectory.appendingPathComponent("host-test-" + UUID().uuidString + ".db")
+    defer { try? FileManager.default.removeItem(at: dbURL) }
     try zip.extract(entry("song.db"), to: dbURL)
     let db = try Data(contentsOf: dbURL)
     expect(db.count == entry("song.db").uncompressedSize, "song.db: размер совпал")
@@ -47,6 +48,8 @@ func testBackupFormat(fixture: URL, outZip: URL) throws {
     expect(xml["vol"] == .float(0.75), "float")
     expect(xml["friends"] == .stringSet(["npub1aaa", "npub1bbb"]), "set")
     expect(AndroidPrefsXML.decode(AndroidPrefsXML.encode(xml)) == xml, "запись и повторное чтение дают то же")
+
+    try testBackupStaging(fixture: fixture, database: db)
 
     section("zip: запись")
     let writer = try ZipWriter(url: outZip)

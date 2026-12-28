@@ -4,7 +4,7 @@ import SwiftUI
 struct BackupScreen: View {
     @EnvironmentObject private var env: AppEnvironment
 
-    private enum Busy { case none, restoring, creating }
+    private enum Busy { case none, inspecting, restoring, creating }
 
     private struct Notice: Identifiable {
         let id = UUID()
@@ -22,7 +22,9 @@ struct BackupScreen: View {
     @State private var restored: BackupManager.Summary?
     @State private var showPicker = false
     @State private var notice: Notice?
-    @State private var restoreURL: URL?
+    @State private var preview: BackupManager.Preview?
+    @State private var clearYouTube = false
+    @State private var confirming = false
     @State private var shared: SharedFile?
     /// Копии `.backup` в папке приложения («Файлы» → «На iPhone» → Drxwnify, или положенные с компьютера).
     @State private var found: [URL] = []
@@ -35,6 +37,12 @@ struct BackupScreen: View {
                 }
                 Button(action: createBackup) {
                     Label(L("action_backup"), systemImage: "square.and.arrow.up")
+                }
+                NavigationLink(destination: ImportPlaylistScreen()) {
+                    Label(L("import_online"), systemImage: "link.badge.plus")
+                }
+                NavigationLink(destination: ImportPlaylistScreen()) {
+                    Label(L("import_csv"), systemImage: "doc.badge.plus")
                 }
             }
             .disabled(busy != .none)
@@ -54,13 +62,16 @@ struct BackupScreen: View {
                 Section {
                     HStack(spacing: 12) {
                         ProgressView()
-                        Text(L(busy == .restoring ? "ios_backup_restoring" : "ios_backup_creating"))
+                        Text(L(busy == .inspecting ? "ios_backup_inspecting" : (busy == .restoring ? "ios_backup_restoring" : "ios_backup_creating")))
                     }
                 }
             }
 
             if let restored = restored {
                 summarySection(L("ios_backup_in_file"), restored)
+            }
+            if let choices = env.spotify.vkCatalog?.choices {
+                VkExclusionsLink(choices: choices)
             }
             summarySection(L("ios_backup_now"), current)
         }}
@@ -81,20 +92,55 @@ struct BackupScreen: View {
         .alert(item: $notice) { n in
             Alert(title: Text(n.title), message: Text(n.text), dismissButton: .default(Text("OK")))
         }
-        .confirmationDialog(L("ios_backup_restore_confirm_title"),
-                            isPresented: Binding(get: { restoreURL != nil }, set: { if !$0 { restoreURL = nil } }),
-                            titleVisibility: .visible) {
-            Button(L("ios_restore"), role: .destructive) {
-                if let url = restoreURL { restoreBackup(url) }
+        .sheet(item: $preview) { item in
+            AdaptiveNavigation {
+                List { ThemedRows {
+                    summarySection(L("ios_backup_in_file"), item.summary)
+                    if item.summary.hasYouTubeSession {
+                        Section(footer: Text(L("ios_backup_skip_youtube_hint"))) {
+                            if let account = item.summary.youTubeAccount { textRow("YouTube", account) }
+                            Toggle(L("ios_backup_skip_youtube"), isOn: $clearYouTube)
+                        }
+                    }
+                    Section(footer: Text(L("ios_backup_restore_confirm_text"))) {
+                        Button(L("ios_restore"), role: .destructive) { confirming = true }
+                    }
+                }}
+                .themedList()
+                .navigationTitle(L("ios_backup_preview"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(L("cancel")) { preview = nil } }
+                }
+                .confirmationDialog(L("ios_backup_restore_confirm_title"), isPresented: $confirming, titleVisibility: .visible) {
+                    Button(L("ios_restore"), role: .destructive) {
+                        preview = nil
+                        restoreBackup(item, clearAuthData: clearYouTube)
+                    }
+                    Button(L("cancel"), role: .cancel) {}
+                } message: { Text(L("ios_backup_restore_confirm_text")) }
             }
-            Button(L("cancel"), role: .cancel) {}
-        } message: {
-            Text(L("ios_backup_restore_confirm_text"))
+            .themedSheet()
         }
     }
 
     private func askRestore(_ url: URL) {
-        restoreURL = url
+        guard busy == .none else { return }
+        busy = .inspecting
+        let backup = env.backup
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try backup.preview(from: url) }
+            DispatchQueue.main.async {
+                busy = .none
+                switch result {
+                case .success(let item):
+                    clearYouTube = false
+                    preview = item
+                case .failure(let error):
+                    notice = Notice(title: L("restore_failed"), text: error.localizedDescription)
+                }
+            }
+        }
     }
 
     private func summarySection(_ title: String, _ s: BackupManager.Summary) -> some View {
@@ -137,16 +183,11 @@ struct BackupScreen: View {
         }
     }
 
-    private func restoreBackup(_ url: URL) {
+    private func restoreBackup(_ item: BackupManager.Preview, clearAuthData: Bool) {
         busy = .restoring
         let backup = env.backup
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].standardizedFileURL.path
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try backup.restore(from: url) }
-            // Копия из выбора файлов — временная, её убираем всегда; файл в папке приложения — только после успеха.
-            let inAppFolder = url.standardizedFileURL.path.hasPrefix(docs)
-            if case .success = result { try? FileManager.default.removeItem(at: url) }
-            else if !inAppFolder { try? FileManager.default.removeItem(at: url) }
+            let result = Result { try backup.restore(item, clearAuthData: clearAuthData) }
             DispatchQueue.main.async {
                 if case .success = result { env.reloadAfterRestore() }
                 busy = .none
@@ -159,7 +200,7 @@ struct BackupScreen: View {
                     }
                     notice = Notice(title: L("ios_backup_restored"), text: text)
                 case .failure(let error):
-                    notice = Notice(title: L("restore_failed"), text: String(describing: error))
+                    notice = Notice(title: L("restore_failed"), text: error.localizedDescription)
                 }
                 reload()
             }

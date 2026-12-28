@@ -246,3 +246,28 @@
 
 "search_source_needs_setup" = "Доступ к %1$@ ещё не активирован владельцем";
 "source_status_needs_setup" = "доступ ещё не активирован";
+
+"ios_mode_auto" = "Авто";
+"ios_mode_day" = "День";
+"ios_mode_night" = "Ночь";
+"satanic_dusk" = "Сумерки";
+"slider_style" = "Стиль ползунка";
+"audio" = "Звук";
+"ios_proxy_hint" = "HTTP или SOCKS5. Формат: host:port или socks5://host:port. Применяется к сетевым запросам приложения.";
+"ios_proxy_saved" = "Прокси сохранён и применён";
+"ios_proxy_invalid" = "Некорректный адрес прокси. Укажите host:port";
+"ios_icon_failed" = "Не удалось сменить значок";
+"ios_theme_standard" = "Системные цвета и шрифты iOS";
+"ios_icon_unsupported" = "Смена значка недоступна на этом устройстве.";
+"ios_backup_inspecting" = "Проверяем содержимое копии…";
+"ios_backup_preview" = "Содержимое копии";
+"ios_backup_skip_youtube" = "Не переносить вход в YouTube";
+"ios_backup_skip_youtube_hint" = "Треки и плейлисты останутся в копии. Для доступа к аккаунту нужно будет войти заново.";
+"ios_show_recognize_button" = "Кнопка распознавания музыки";
+"ios_developer" = "Разработчик";
+"ios_website" = "Сайт";
+"ios_explore" = "Обзор";
+"about_qr_hint" = "Наведи камеру на код, чтобы открыть страницу релизов Drxwnify на GitHub.";
+
+"ios_local_library" = "Локальная библиотека";
+"ios_no_recommendations" = "Рекомендации пока недоступны";

@@ -86,7 +86,7 @@ struct PortraitSection: View {
                     ForEach(Array(p.topTracks.enumerated()), id: \.offset) { i, t in
                         TrackRow(track: t.track.track, context: refs.map { $0.track }, index: i, queueTitle: queueTitle,
                                  subtitle: t.plays > 0 ? "\(t.track.artist) · \(LPlural("portrait_plays", t.plays))" : t.track.artist)
-                            .overlay(t.liked ? Image(systemName: "heart.fill").foregroundColor(.red).padding(.trailing, 36) : nil, alignment: .trailing)
+                            .overlay(t.liked ? ThemeLikeIcon(liked: true, size: 16).padding(.trailing, 36) : nil, alignment: .trailing)
                     }
                 }
             } else {

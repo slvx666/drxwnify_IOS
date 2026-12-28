@@ -416,7 +416,9 @@ extension VkProvider {
     func myId() async -> String? {
         let saved = settings.get(PK.vkUserId) ?? ""
         if !saved.isEmpty { return saved }
-        guard let r = try? await throttled("users.get", [:]), let id = (r.arr("response")?.first as? JSONObject)?.int("id"), id != 0 else { return nil }
+        guard let token = settings.get(PK.vkAccessToken), !token.isEmpty,
+              let r = try? await throttled("users.get", [:]), let id = (r.arr("response")?.first as? JSONObject)?.int("id"),
+              id > 0, token == settings.get(PK.vkAccessToken) else { return nil }
         settings.set(PK.vkUserId, String(id))
         return String(id)
     }

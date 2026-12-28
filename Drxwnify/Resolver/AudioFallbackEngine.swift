@@ -254,12 +254,14 @@ final class AudioFallbackEngine {
         // 5. Гонка по всем активным, кроме Soulseek.
         let regular = active(excluding: excluding).filter { $0.id != .SOULSEEK }
         var result = await race(q, regular, pickMode: pickMode)
+        if Task.isCancelled { return [] }
         // 6. Повтор под 2-м и 3-м артистом коллаборации.
         if result.winner == nil && q.artists.count > 1 {
             for other in q.artists.dropFirst().prefix(Self.maxOtherArtists) {
                 var alt = q
                 alt.artists = [other] + q.artists.filter { $0 != other }
                 let r = await race(alt, regular, pickMode: pickMode)
+                if Task.isCancelled { return [] }
                 if r.winner != nil {
                     result = r
                     break
@@ -271,6 +273,7 @@ final class AudioFallbackEngine {
             let last = active(excluding: excluding).filter { $0.id == .SOULSEEK }
             if !last.isEmpty { result = await race(q, last, pickMode: pickMode) }
         }
+        if Task.isCancelled { return [] }
         guard let winner = result.winner else {
             // 8. Не найдено.
             let alive = result.allMissed ? await Self.networkAlive() : false
@@ -335,6 +338,8 @@ final class AudioFallbackEngine {
         var networkError: Error?
         for attempt in 0..<2 {
             let candidates = await resolve(q, forceRace: pickMode != nil || attempt > 0, excluding: unavailable, pickMode: pickMode ?? mode)
+            try Task.checkCancellation()
+            if candidates.isEmpty { break }
             for m in candidates {
                 let id = "\(m.provider.rawValue):\(m.trackId)"
                 guard tried.insert(id).inserted else { continue }
@@ -342,13 +347,24 @@ final class AudioFallbackEngine {
                 unavailable.insert(m.provider)
                 guard await usable(m, q, excluding: []), let p = provider(m.provider) else { continue }
                 do {
-                    if let stream = try await p.stream(q, match: m) {
+                    let candidate: AudioStream?
+                    if pickMode == nil && m.confidence < Self.manualConfidence {
+                        candidate = try await PlaybackRecoveryRules.withDeadline(seconds: m.provider == .SOULSEEK ? 12 : 8) {
+                            try await p.stream(q, match: m)
+                        }
+                    } else {
+                        candidate = try await p.stream(q, match: m)
+                    }
+                    if let stream = candidate {
                         try Task.checkCancellation()
                         return ResolvedAudio(match: m, stream: stream)
                     }
                 } catch {
                     try Task.checkCancellation()
-                    if PlaybackRecoveryRules.isNetworkError(error) { networkError = error }
+                    if PlaybackRecoveryRules.isNetworkError(error) {
+                        networkError = error
+                        if pickMode == nil { await state.markSlow(m.provider) }
+                    }
                 }
                 // A failed lookup (including preload) isn't proof of a broken recording.
             }

@@ -9,7 +9,11 @@ final class LikeManager: ObservableObject {
     private let settings: TypedStore
     private let spotify: SpotifyAPI
     private var checked = Set<String>()
-    private var tracks = [String: Track]()
+    private let writes = DispatchQueue(label: "drx.likes.writes", qos: .userInitiated)
+    private var versionsIndex: SongKey.Index?
+    private var tracks = [String: Track]() { didSet { versionsIndex = nil } }
+    private var pending = [String: (id: UUID, task: Task<Void, Never>)]()
+    private var choices: VkLibraryChoices? { spotify.vkCatalog?.choices }
     var onLike: ((Track, Bool) -> Void)?
     private var bag = Set<AnyCancellable>()
 
@@ -63,23 +67,31 @@ final class LikeManager: ObservableObject {
                                albumId: nil, albumName: nil, durationMs: (row["duration"] as Int? ?? 0) * 1000,
                                artworkUrl: nil, explicit: false, isrc: nil)
         }
+        if let choices {
+            let visible = choices.visibleLikes(Array(loaded.values))
+            loaded = Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0) })
+        }
         tracks = loaded
         liked = Set(loaded.keys)
         checked = []
     }
 
     private func versions(of track: Track) -> [Track] {
-        let versions = tracks.values.filter { $0.id != track.id }.map {
-            (SongKey.title($0.title), SongKey.Version(id: $0.id, artists: SongKey.artists($0.artists.map { $0.name }), durationSec: $0.durationMs / 1000))
+        if versionsIndex == nil {
+            versionsIndex = SongKey.Index(versions: tracks.values.map {
+                (SongKey.title($0.title), SongKey.Version(id: $0.id, artists: SongKey.artists($0.artists.map { $0.name }),
+                                                          durationSec: $0.durationMs / 1000))
+            })
         }
-        let ids = Set(SongKey.Index(versions: versions).versionsOf(title: track.title,
-                      artists: track.artists.map { $0.name }, durationSec: track.durationMs / 1000).map { $0.id })
-        return tracks.values.filter { ids.contains($0.id) }
+        return versionsIndex?.versionsOf(title: track.title, artists: track.artists.map { $0.name },
+                                         durationSec: track.durationMs / 1000, exceptId: track.id)
+            .compactMap { tracks[$0.id] } ?? []
     }
 
     func isLiked(_ track: Track) -> Bool {
-        guard isFromMainAccount(track) else { return false }
+        guard choices?.snapshot.contains(track.catalogId ?? track.id) != true else { return false }
         if liked.contains(track.id) { return true }
+        guard isFromMainAccount(track) else { return false }
         return versions(of: track).contains { liked.contains($0.id) }
     }
 
@@ -101,41 +113,63 @@ final class LikeManager: ObservableObject {
                 if let id = item.catalogId { liked.remove(FallbackIds.of(id)) }
             }
         }
+        let account = MainAccount.shared
+        let main = account.main
+        choices?.heart(track, liked: value, main: main)
         onLike?(track, value)
         let ids = affected.map { $0.id }
         let db = database
-        DispatchQueue.global(qos: .userInitiated).async {
+        let changes = affected
+        writes.async {
             try? db.pool.write { d in
-                for item in affected { try SongStore.ensure(d, item) }
+                for item in changes { try SongStore.ensure(d, item) }
                 for id in ids {
                     try d.execute(sql: "UPDATE song SET liked = ?, likedDate = ? WHERE id = ?",
                                   arguments: [value ? 1 : 0, value ? SongStore.nowMs() : nil, id])
                 }
             }
         }
-        guard let main = MainAccount.shared.main, MainAccount.shared.isLinked(main) else { return }
+        guard let main, account.isLinked(main) else { return }
         let api = spotify
-        if LocalLikeRules.isCandidate(track.id, catalogId: track.catalogId) {
-            Task {
+        let session = choices?.session
+        let source = track.catalogId.map(CatalogSource.of)
+        let vkTrack = VkLibraryIndex.base(id: track.catalogId ?? track.id) != nil
+        let local = LocalLikeRules.isCandidate(track.id, catalogId: track.catalogId) && !vkTrack
+        var targets = [main]
+        switch account.likeMode {
+        case .MAIN_ONLY: break
+        case .MAIN_AND_SOURCE:
+            if let source, source != main, !local, account.isLinked(source) { targets.append(source) }
+        case .ALL: targets = account.linked
+        }
+        let previous = pending[track.id]?.task
+        let nonce = UUID()
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            defer { if self.pending[track.id]?.id == nonce { self.pending[track.id] = nil } }
+            guard account.main == main, self.choices?.session == session else { return }
+            if local && main != .VK {
                 if value {
-                    await LocalLikes.resolve(track, main: main, api: api, database: database)
+                    await LocalLikes.resolve(track, main: main, api: api, database: db)
                 } else if let twin = LocalLikes.twin(of: track.id) {
                     try? await api.removeTrack(twin)
                 }
+                if targets.count == 1 { return }
             }
-            return
-        }
-        Task {
-            for item in affected {
-                guard let target = await CrossCatalog.trackFor(main, track: item, api: api, liked: value) else { continue }
-                guard main != .SPOTIFY || (settings.get(PK.spotifySyncLikes) ?? true) else { continue }
-                do {
-                    if value { try await api.saveTrack(target) } else { try await api.removeTrack(target) }
-                } catch {
-                    continue
+            var completed = Set<String>()
+            for destination in targets {
+                if local && destination == main && main != .VK { continue }
+                if destination == .SPOTIFY && !(self.settings.get(PK.spotifySyncLikes) ?? true) { continue }
+                for item in changes {
+                    guard let target = await CrossCatalog.trackFor(destination, track: item, api: api, liked: value),
+                          completed.insert(target).inserted else { continue }
+                    guard account.main == main, account.isLinked(destination), self.choices?.session == session else { return }
+                    if value { try? await api.saveTrack(target) } else { try? await api.removeTrack(target) }
                 }
             }
         }
+        pending[track.id] = (nonce, task)
     }
 
     func refresh(_ freshTracks: [Track]) {
@@ -143,11 +177,13 @@ final class LikeManager: ObservableObject {
         guard !fresh.isEmpty else { return }
         fresh.forEach { checked.insert($0.id) }
         let api = spotify
+        let session = choices?.session
+        let main = MainAccount.shared.main
         Task { [weak self] in
             guard let flags = try? await api.tracksSaved(fresh.compactMap { $0.catalogId }) else { return }
             await MainActor.run { [weak self] in
-                guard let self = self else { return }
-                for track in fresh {
+                guard let self, self.choices?.session == session, MainAccount.shared.main == main else { return }
+                for track in fresh where self.choices?.snapshot.contains(track.catalogId ?? track.id) != true {
                     guard flags[track.catalogId ?? ""] == true else { continue }
                     self.liked.insert(track.id)
                     self.tracks[track.id] = track
@@ -157,7 +193,8 @@ final class LikeManager: ObservableObject {
     }
 
     func markLiked(_ ids: [String]) {
-        let new = ids.map(FallbackIds.of).filter { !liked.contains($0) }
+        let view = choices?.snapshot
+        let new = ids.map(FallbackIds.of).filter { view?.contains($0) != true && !liked.contains($0) }
         if !new.isEmpty { liked.formUnion(new) }
     }
 
@@ -165,7 +202,7 @@ final class LikeManager: ObservableObject {
         markLiked(items.map { $0.id })
         for item in items {
             let track = Track(item)
-            if isFromMainAccount(track) { tracks[track.id] = track }
+            if isFromMainAccount(track), liked.contains(track.id) { tracks[track.id] = track }
         }
     }
 }

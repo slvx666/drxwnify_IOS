@@ -49,7 +49,12 @@ enum VkIds {
 final class VkCatalog {
     let vk: VkProvider
 
-    init(vk: VkProvider) { self.vk = vk }
+    let choices: VkLibraryChoices
+
+    init(vk: VkProvider, choices: VkLibraryChoices) {
+        self.vk = vk
+        self.choices = choices
+    }
 
     /// Свой аккаунт ВК (не общий тестовый): медиатека и запись работают.
     var isAuthenticated: Bool { vk.hasOwnAccount }
@@ -190,23 +195,35 @@ final class VkCatalog {
     // MARK: - Медиатека
 
     private static let ttl: TimeInterval = 5 * 60
-    private var myTracksCache: (Date, [VkProvider.Audio])?
-    private var myPlaylistsCache: (Date, [VkProvider.VkPlaylist])?
+    private var myTracksCache: (Date, [VkProvider.Audio], Int)?
+    private var myPlaylistsCache: (Date, [VkProvider.VkPlaylist], Int)?
 
     func myTracks(force: Bool = false) async throws -> [VkProvider.Audio] {
+        let raw = try await rawTracks(force: force)
+        let view = choices.snapshot
+        return raw.filter { !view.contains(VkIds.track($0.fullId)) }
+    }
+
+    private func rawTracks(force: Bool = false) async throws -> [VkProvider.Audio] {
+        _ = await vk.myId()
+        let session = choices.session
         let c = lock.withLockedValue { myTracksCache }
-        if !force, let c = c, Date().timeIntervalSince(c.0) < Self.ttl { return c.1 }
+        if !force, let c = c, c.2 == session, Date().timeIntervalSince(c.0) < Self.ttl { return c.1 }
         let list = try await vk.myAudios()
-        lock.withLockedValue { myTracksCache = (Date(), list) }
+        guard session == choices.session else { throw CancellationError() }
+        lock.withLockedValue { myTracksCache = (Date(), list, session) }
         return list
     }
 
     private func myPlaylists() async throws -> [VkProvider.VkPlaylist] {
+        _ = await vk.myId()
+        let session = choices.session
         let c = lock.withLockedValue { myPlaylistsCache }
-        if let c = c, Date().timeIntervalSince(c.0) < Self.ttl { return c.1 }
+        if let c = c, c.2 == session, Date().timeIntervalSince(c.0) < Self.ttl { return c.1 }
         let list = try await vk.myPlaylists()
+        guard session == choices.session else { throw CancellationError() }
         remember(list)
-        lock.withLockedValue { myPlaylistsCache = (Date(), list) }
+        lock.withLockedValue { myPlaylistsCache = (Date(), list, session) }
         return list
     }
 
@@ -215,6 +232,7 @@ final class VkCatalog {
         myTracksCache = nil
         myPlaylistsCache = nil
         pages.removeAll()
+        playlistMemo.removeAll()
         lock.unlock()
     }
 
@@ -284,34 +302,37 @@ final class VkCatalog {
     func saveTrack(_ id: String) async throws {
         guard let full = VkIds.fullId(id) else { throw VkProvider.ApiError(code: 400, message: "Not a VK track") }
         guard isAuthenticated else { throw VkProvider.ApiError(code: 401, message: "VK account not linked") }
+        guard let me = await vk.myId() else { throw VkProvider.ApiError(code: 401, message: "VK account not linked") }
+        let session = choices.session
         let copy = try await vk.addAudio(full)
-        if copy != 0, let me = await vk.myId() { VkSavedCopies.set(full, "\(me)_\(copy)") }
+        if copy > 0 { choices.recordCopy(full, copy: "\(me)_\(copy)", session: session) }
         lock.withLockedValue { myTracksCache = nil }
     }
 
     func removeTrack(_ id: String) async throws {
         guard let full = VkIds.fullId(id) else { throw VkProvider.ApiError(code: 400, message: "Not a VK track") }
         guard isAuthenticated else { throw VkProvider.ApiError(code: 401, message: "VK account not linked") }
-        let me = await vk.myId() ?? ""
+        guard let me = await vk.myId() else { return }
+        let session = choices.session
         let base = full.split(separator: "_").prefix(2).map(String.init)
         // Свой трек — сам по себе; чужой — по запомненной копии, иначе ищем в «Моей музыке» по названию.
-        var address: [String]? = base.first == me ? base : VkSavedCopies.get(full)?.split(separator: "_").map(String.init)
+        var address: [String]? = base.first == me ? base : choices.savedCopy(full)?.split(separator: "_").map(String.init)
         if address == nil, let target = VkTrackStore.shared.get(full) {
-            if let mine = try? await myTracks().first(where: { $0.title.lowercased() == target.title.lowercased() && $0.artist.lowercased() == target.artist.lowercased() }) {
+            if let mine = try? await rawTracks().first(where: { $0.title.lowercased() == target.title.lowercased() && $0.artist.lowercased() == target.artist.lowercased() }) {
                 address = mine.baseId.split(separator: "_").map(String.init)
             }
         }
-        guard let a = address, a.count >= 2 else { return }
+        guard let a = address, a.count >= 2, a[0] == me, session == choices.session else { return }
         try await vk.deleteAudio(ownerId: a[0], audioId: a[1])
-        VkSavedCopies.set(full, nil)
+        choices.forgetCopy(full, copy: a[0] + "_" + a[1], session: session)
         lock.withLockedValue { myTracksCache = nil }
     }
 
     func isTrackSaved(_ id: String) async -> Bool {
-        guard let full = VkIds.fullId(id), let mine = try? await myTracks() else { return false }
+        guard let full = VkIds.fullId(id), let mine = try? await myTracks(), !choices.snapshot.contains(id) else { return false }
         let base = full.split(separator: "_").prefix(2).joined(separator: "_")
         if mine.contains(where: { $0.baseId == base }) { return true }
-        guard let copy = VkSavedCopies.get(full) else { return false }
+        guard let copy = choices.savedCopy(full) else { return false }
         return mine.contains { $0.baseId == copy }
     }
 
@@ -418,19 +439,6 @@ enum VkKinds {
     static func set(_ p: VkProvider.VkPlaylist, album: Bool) {
         var d = (UserDefaults.standard.dictionary(forKey: key) as? [String: Bool]) ?? [:]
         d["\(p.ownerId)_\(p.playlistId)"] = album
-        UserDefaults.standard.set(d, forKey: key)
-    }
-}
-
-/// Адрес копии лайкнутого чужого трека в «Моей музыке» (нужен, чтобы снять лайк).
-enum VkSavedCopies {
-    private static let key = "vk_saved_tracks"
-    static func get(_ fullId: String) -> String? {
-        (UserDefaults.standard.dictionary(forKey: key) as? [String: String])?[fullId.split(separator: "_").prefix(2).joined(separator: "_")]
-    }
-    static func set(_ fullId: String, _ copy: String?) {
-        var d = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
-        d[fullId.split(separator: "_").prefix(2).joined(separator: "_")] = copy
         UserDefaults.standard.set(d, forKey: key)
     }
 }

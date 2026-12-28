@@ -117,6 +117,13 @@ final class TypedStore: ObservableObject {
         notify(nil)
     }
 
+    /// Keychain writes can fail independently of UserDefaults. Do not commit the staged
+    /// database when a session could not be restored.
+    func replaceForRestore(_ values: [String: PrefValue]) throws {
+        replaceAll(values)
+        guard allValues() == values else { throw CocoaError(.fileWriteUnknown) }
+    }
+
     var isEmpty: Bool { allValues().isEmpty }
 
     private func notify(_ key: String?) {

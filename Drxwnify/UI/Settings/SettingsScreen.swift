@@ -15,6 +15,7 @@ struct SettingsScreen: View {
             Section(header: Text(L("settings_section_player_content"))) {
                 settingsLink(L("player_and_audio"), "play", PlayerSettingsScreen(settings: env.prefs.settings))
                 settingsLink(L("content"), "globe", ContentSettingsScreen(settings: env.prefs.settings))
+                settingsLink(L("ai_lyrics_translation"), "sparkles", AiSettingsScreen(settings: env.prefs.settings))
                 settingsLink(L("alarm"), "alarm", AlarmSettingsScreen())
             }
             Section(header: Text(L("settings_section_privacy"))) {
@@ -31,6 +32,7 @@ struct SettingsScreen: View {
                 settingsLink(L("audio_search_log"), "ladybug", MusicSourcesScreen(), subtitle: L("app_logs_settings_desc"))
                 settingsLink(L("suggest_title"), "lightbulb", SuggestionsScreen())
                 settingsLink(L("donate_title"), "heart", DonateScreen(), subtitle: L("donate_settings_desc"))
+                settingsLink(L("concerts_title"), "ticket", ConcertsScreen())
                 Toggle(isOn: Binding(get: { Concerts.isEnabled }, set: { enabled in
                     env.prefs.shared("concerts").setBool(enabled, for: "enabled")
                     if !enabled { ConcertAlerts.cancel() }
@@ -40,6 +42,7 @@ struct SettingsScreen: View {
                         Text(L("ios_concerts_enable_desc")).font(.caption).foregroundColor(.secondary)
                     }
                 }
+                settingsLink(L("changelog"), "doc.text", ChangelogScreen())
                 settingsLink(L("about"), "info.circle", AboutScreen())
             }
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
@@ -170,58 +173,9 @@ enum AppIconOption: String, CaseIterable, Identifiable {
 struct AppearanceSettingsScreen: View {
     @EnvironmentObject private var env: AppEnvironment
     @ObservedObject var settings: TypedStore
-    @State private var currentIcon: AppIconOption = {
-        let name = UIApplication.shared.alternateIconName
-        return AppIconOption(rawValue: name ?? "") ?? .standard
-    }()
-
     var body: some View {
         List { ThemedRows {
-            Section(header: Text(L("app_icon_title"))) {
-                ForEach(AppIconOption.allCases) { icon in
-                    Button(action: {
-                        UIApplication.shared.setAlternateIconName(icon.alternateIconName) { error in
-                            if error == nil {
-                                currentIcon = icon
-                            }
-                        }
-                    }) {
-                        HStack(spacing: 12) {
-                            Text(icon.displayName).foregroundColor(.primary)
-                            Spacer()
-                            if currentIcon == icon {
-                                Image(systemName: "checkmark").foregroundColor(.accentColor)
-                            }
-                        }
-                    }
-                }
-            }
-            Section(header: Text(L("app_theme_title"))) {
-                ForEach(AppTheme.allCases.filter { !$0.isExperimental }) { theme in
-                    themeRow(theme)
-                }
-            }
-            if AppTheme.current == .satanic {
-                Section(header: Text(L("theme_mode"))) {
-                    Picker(L("theme_mode"), selection: Binding(
-                        get: { AppTheme.satanic.satanicMode },
-                        set: { env.setSatanicMode($0) }
-                    )) {
-                        Text(L("satanic_day")).tag("OFF")
-                        Text(L("satanic_dusk")).tag("DUSK")
-                        Text(L("satanic_night")).tag("ON")
-                    }
-                    .pickerStyle(.segmented)
-                }
-            }
-            let experimentalThemes = AppTheme.allCases.filter(\.isExperimental)
-            if !experimentalThemes.isEmpty {
-                Section(header: Text(L("experimental_themes_title"))) {
-                    ForEach(experimentalThemes) { theme in
-                        themeRow(theme)
-                    }
-                }
-            }
+            ThemeSettingsSections(settings: settings)
             Section(header: Text(L("app_language"))) {
                 ForEach([AppLanguage.systemDefault, "ru", "en"], id: \.self) { code in
                     Button(action: { env.setLanguage(code) }) {
@@ -237,11 +191,46 @@ struct AppearanceSettingsScreen: View {
                 }
             }
             Section(header: Text(L("player"))) {
+                PrefChoice(title: L("player_background_style"), key: PK.playerBackgroundStyle, defaultValue: "DEFAULT",
+                           options: [("DEFAULT", L("follow_theme")), ("GRADIENT", L("gradient")), ("BLUR", L("player_background_blur"))], settings: settings)
+                PrefChoice(title: L("mini_player_background_style"), key: PK.miniPlayerBackgroundStyle, defaultValue: "DEFAULT",
+                           options: [("DEFAULT", L("follow_theme")), ("TRANSPARENT", L("transparent")), ("BLUR", L("player_background_blur")), ("GRADIENT", L("gradient")), ("PURE_BLACK", L("pure_black"))], settings: settings)
+                PrefChoice(title: L("slider_style"), key: PK.sliderStyle, defaultValue: AppTheme.current == .satanic ? "RING" : "DEFAULT",
+                           options: [("DEFAULT", L("default_")), ("SLIM", L("slim")), ("WAVY", L("wavy")), ("WAVEFORM", L("slider_waveform")), ("RING", L("slider_ring"))], settings: settings)
+                PrefChoice(title: L("player_buttons_style"), key: PK.playerButtonsStyle, defaultValue: "DEFAULT",
+                           options: [("DEFAULT", L("default_")), ("PRIMARY", L("primary_color_style")), ("TERTIARY", L("tertiary_color_style"))], settings: settings)
+                PrefToggle(title: L("ring_cover_spin"), subtitle: L("ring_cover_spin_desc"), key: PK.ringCoverSpin, defaultValue: true, settings: settings)
+                PrefToggle(title: L("hide_player_thumbnail"), subtitle: L("hide_player_thumbnail_desc"), key: PK.hidePlayerThumbnail, defaultValue: false, settings: settings)
+                PrefToggle(title: L("crop_album_art"), subtitle: L("crop_album_art_desc"), key: PK.cropAlbumArt, defaultValue: false, settings: settings)
+                PrefToggle(title: L("enable_swipe_thumbnail"), key: PK.swipeThumbnail, defaultValue: true, settings: settings)
+                if settings.get(PK.swipeThumbnail) ?? true {
+                    HStack {
+                        Text(L("swipe_sensitivity"))
+                        Spacer()
+                        Text("\(Int((settings.get(PK.swipeSensitivity) ?? 0.73) * 100))%").foregroundColor(.secondary).monospacedDigit()
+                    }
+                    Slider(value: Binding(
+                        get: { Double(settings.get(PK.swipeSensitivity) ?? 0.73) },
+                        set: { settings.set(PK.swipeSensitivity, Float($0)) }
+                    ), in: 0.1...1.0, step: 0.01)
+                }
+                PrefToggle(title: L("hide_status_bar_fullscreen"), subtitle: L("hide_status_bar_fullscreen_desc"), key: PK.hideStatusBarOnFullscreen, defaultValue: false, settings: settings)
                 PrefToggle(title: L("keep_screen_on_when_player_is_expanded"), key: PK.keepScreenOn, defaultValue: false, settings: settings)
             }
             Section(header: Text(L("lyrics"))) {
                 PrefChoice(title: L("lyrics_text_position"), key: PK.lyricsTextPosition, defaultValue: "CENTER",
                            options: [("LEFT", L("left")), ("CENTER", L("center")), ("RIGHT", L("right"))], settings: settings)
+                PrefChoice(title: L("lyrics_animation_style_title"), key: PK.lyricsAnimationStyle, defaultValue: "FADE",
+                           options: [
+                               ("NONE", L("lyrics_animation_none")),
+                               ("FADE", L("lyrics_animation_fade")),
+                               ("GLOW", L("lyrics_animation_glow")),
+                               ("SLIDE", L("lyrics_animation_slide")),
+                               ("KARAOKE", L("lyrics_animation_karaoke")),
+                               ("APPLE", L("lyrics_animation_apple")),
+                           ], settings: settings)
+                PrefToggle(title: L("lyrics_glow_effect"), subtitle: L("lyrics_glow_effect_desc"), key: PK.lyricsGlowEffect, defaultValue: false, settings: settings)
+                PrefToggle(title: L("respect_agent_positioning"), subtitle: L("respect_agent_positioning_desc"), key: PK.respectAgentPositioning, defaultValue: true, settings: settings)
                 Stepper(value: Binding(get: { Int(settings.get(PK.lyricsTextSize) ?? 24) },
                                        set: { settings.set(PK.lyricsTextSize, Float($0)) }), in: 14...36) {
                     HStack {
@@ -250,15 +239,31 @@ struct AppearanceSettingsScreen: View {
                         Text("\(Int(settings.get(PK.lyricsTextSize) ?? 24))").foregroundColor(.secondary)
                     }
                 }
+                Stepper(value: Binding(get: { Double(settings.get(PK.lyricsLineSpacing) ?? 1.2) },
+                                       set: { settings.set(PK.lyricsLineSpacing, Float($0)) }), in: 1.0...2.0, step: 0.1) {
+                    HStack {
+                        Text(L("lyrics_line_spacing"))
+                        Spacer()
+                        Text(String(format: "%.1f", settings.get(PK.lyricsLineSpacing) ?? 1.2)).foregroundColor(.secondary)
+                    }
+                }
                 PrefToggle(title: L("lyrics_click_change"), key: PK.lyricsClick, defaultValue: true, settings: settings)
                 PrefToggle(title: L("lyrics_auto_scroll"), key: PK.lyricsScrollKey, defaultValue: true, settings: settings)
             }
             Section(header: Text(L("misc"))) {
                 PrefChoice(title: L("default_open_tab"), key: PK.defaultOpenTab, defaultValue: "HOME",
                            options: [("HOME", L("home")), ("EXPLORE", L("search")), ("LIBRARY", L("filter_library"))], settings: settings)
+                PrefChoice(title: L("grid_cell_size"), key: PK.gridItemSize, defaultValue: "BIG",
+                           options: [("BIG", L("big")), ("SMALL", L("small"))], settings: settings)
                 PrefToggle(title: L("show_liked_playlist"), key: PK.showLikedPlaylist, defaultValue: true, settings: settings)
                 PrefToggle(title: L("show_downloaded_playlist"), key: PK.showDownloadedPlaylist, defaultValue: true, settings: settings)
                 PrefToggle(title: L("show_top_playlist"), key: PK.showTopPlaylist, defaultValue: true, settings: settings)
+                PrefToggle(title: L("show_cached_playlist"), key: PK.showCachedPlaylist, defaultValue: true, settings: settings)
+                PrefToggle(title: L("show_uploaded_playlist"), key: PK.showUploadedPlaylist, defaultValue: false, settings: settings)
+                PrefToggle(title: L("show_play_random_button"), key: PK.showPlayRandomButton, defaultValue: true, settings: settings)
+                PrefToggle(title: L("ios_show_recognize_button"), key: PK.showRecognizeButton, defaultValue: true, settings: settings)
+                PrefToggle(title: L("swipe_song_to_add"), key: PK.swipeToSong, defaultValue: true, settings: settings)
+                PrefToggle(title: L("swipe_song_to_remove"), key: PK.swipeToRemoveSong, defaultValue: true, settings: settings)
             }
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
         }}
@@ -267,20 +272,6 @@ struct AppearanceSettingsScreen: View {
         .navigationTitle(L("appearance"))
     }
 
-    private func themeRow(_ theme: AppTheme) -> some View {
-        Button(action: { env.setTheme(theme) }) {
-            HStack(spacing: 12) {
-                Circle().fill(theme.accent ?? Color.accentColor).frame(width: 22, height: 22)
-                    .overlay(Circle().stroke(Color.secondary.opacity(0.4), lineWidth: 1))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L(theme.titleKey)).foregroundColor(.primary)
-                    Text(L(theme.descriptionKey)).font(.caption).foregroundColor(.secondary).lineLimit(3)
-                }
-                Spacer()
-                if AppTheme.current == theme { Image(systemName: "checkmark").foregroundColor(.accentColor) }
-            }
-        }
-    }
 }
 
 // MARK: - Плеер и аудио
@@ -292,14 +283,34 @@ struct PlayerSettingsScreen: View {
     var body: some View {
         List { ThemedRows {
             SourcePickSection(settings: settings)
+            Section(header: Text(L("audio")), footer: Text(L("download_format_best"))) {
+                PrefChoice(title: L("audio_quality"), key: PK.audioQuality, defaultValue: "AUTO",
+                           options: [("AUTO", L("audio_quality_auto")), ("HIGH", L("audio_quality_high")), ("LOW", L("audio_quality_low"))], settings: settings)
+                PrefChoice(title: L("download_format"), key: PK.downloadFormat, defaultValue: "BEST",
+                           options: [("BEST", L("audio_quality_auto")), ("MP3_320", "MP3 320"), ("M4A_256", "M4A 256")], settings: settings)
+            }
             Section(header: Text(L("player"))) {
                 NavigationLink(destination: MusicSourcesScreen()) { Text(L("music_sources")) }
                 NavigationLink(destination: EqualizerSheet().environmentObject(player)) { Text(L("equalizer")) }
                 NavigationLink(destination: SponsorBlockSettingsScreen(settings: settings)) { Text(L("sponsorblock")) }
+                PrefToggle(title: L("audio_normalization"), key: PK.audioNormalization, defaultValue: false, settings: settings)
+                PrefToggle(title: L("crossfade"), subtitle: L("crossfade_desc"), key: PK.crossfadeEnabled, defaultValue: false, settings: settings)
+                if settings.get(PK.crossfadeEnabled) ?? false {
+                    Stepper(value: Binding(get: { Double(settings.get(PK.crossfadeDurationFloat) ?? 4) },
+                                           set: { settings.set(PK.crossfadeDurationFloat, Float($0)) }), in: 1...12, step: 1) {
+                        HStack {
+                            Text(L("crossfade_duration"))
+                            Spacer()
+                            Text("\(Int(settings.get(PK.crossfadeDurationFloat) ?? 4)) s").foregroundColor(.secondary)
+                        }
+                    }
+                    PrefToggle(title: L("crossfade_gapless"), subtitle: L("crossfade_gapless_desc"), key: PK.crossfadeGapless, defaultValue: true, settings: settings)
+                }
                 PrefToggle(title: L("skip_silence"), subtitle: L("skip_silence_desc"), key: PK.skipSilence, defaultValue: false, settings: settings)
                 if settings.get(PK.skipSilence) ?? false {
                     PrefToggle(title: L("skip_silence_instant"), subtitle: L("skip_silence_instant_desc"), key: PK.skipSilenceInstant, defaultValue: false, settings: settings)
                 }
+                PrefToggle(title: L("seek_seconds_addup"), subtitle: L("seek_seconds_addup_description"), key: PK.seekExtraSeconds, defaultValue: false, settings: settings)
                 Stepper(value: Binding(get: { Int(settings.get(PK.historyDuration) ?? 30) },
                                        set: { settings.set(PK.historyDuration, Float($0)) }), in: 5...240, step: 5) {
                     HStack {
@@ -338,8 +349,15 @@ struct PlayerSettingsScreen: View {
             Section(header: Text(L("queue"))) {
                 PrefToggle(title: L("persistent_queue"), subtitle: L("persistent_queue_desc"), key: PK.persistentQueue, defaultValue: true, settings: settings)
                 PrefToggle(title: L("auto_load_more"), subtitle: L("auto_load_more_desc"), key: PK.autoLoadMore, defaultValue: true, settings: settings)
+                PrefToggle(title: L("similar_content"), subtitle: L("similar_content_desc"), key: PK.similarContent, defaultValue: true, settings: settings)
                 PrefToggle(title: L("disable_load_more_when_repeat_all"), subtitle: L("disable_load_more_when_repeat_all_desc"),
                            key: PK.disableLoadMoreWhenRepeatAll, defaultValue: false, settings: settings)
+                PrefToggle(title: L("auto_skip_next_on_error"), subtitle: L("auto_skip_next_on_error_desc"),
+                           key: PK.autoSkipNextOnError, defaultValue: true, settings: settings)
+                PrefToggle(title: L("shuffle_playlist_first"), subtitle: L("shuffle_playlist_first_desc"),
+                           key: PK.shufflePlaylistFirst, defaultValue: false, settings: settings)
+                PrefToggle(title: L("persistent_shuffle_title"), subtitle: L("persistent_shuffle_desc"),
+                           key: PK.persistentShuffleAcrossQueues, defaultValue: false, settings: settings)
                 PrefToggle(title: L("ios_auto_download_like"), key: PK.autoDownloadOnLike, defaultValue: false, settings: settings)
                 PrefToggle(title: L("remember_shuffle_and_repeat"), key: PK.rememberShuffleAndRepeat, defaultValue: true, settings: settings)
                 PrefToggle(title: L("prevent_duplicate_tracks_in_queue"), key: PK.preventDuplicateTracksInQueue, defaultValue: false, settings: settings)
@@ -361,7 +379,20 @@ struct ContentSettingsScreen: View {
     var body: some View {
         List { ThemedRows {
             Section(header: Text(L("general"))) {
+                PrefChoice(title: L("content_language"), key: PK.contentLanguage, defaultValue: "SYSTEM_DEFAULT",
+                           options: [("SYSTEM_DEFAULT", L("system_default")), ("ru", "Русский"), ("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("fr", "Français"), ("ja", "日本語"), ("ko", "한국어")], settings: settings)
+                PrefChoice(title: L("content_country"), key: PK.contentCountry, defaultValue: "SYSTEM_DEFAULT",
+                           options: [("SYSTEM_DEFAULT", L("system_default")), ("RU", "RU"), ("US", "US"), ("GB", "GB"), ("DE", "DE"), ("FR", "FR"), ("JP", "JP"), ("KR", "KR"), ("KZ", "KZ"), ("BY", "BY")], settings: settings)
                 PrefToggle(title: L("hide_explicit"), key: PK.hideExplicit, defaultValue: false, settings: settings)
+                PrefToggle(title: L("hide_video_songs"), key: PK.hideVideoSongs, defaultValue: false, settings: settings)
+                PrefToggle(title: L("hide_youtube_shorts"), key: PK.hideYoutubeShorts, defaultValue: false, settings: settings)
+                NavigationLink(destination: ProxySettingsScreen(settings: settings)) {
+                    HStack {
+                        Text(L("config_proxy"))
+                        Spacer()
+                        Text((settings.get(PK.proxyEnabled) ?? false) ? L("eq_on") : L("eq_off")).foregroundColor(.secondary)
+                    }
+                }
             }
             Section(header: Text(L("ios_artist"))) {
                 PrefToggle(title: L("show_artist_description"), key: PK.showArtistDescription, defaultValue: true, settings: settings)
@@ -558,6 +589,9 @@ struct VkAccountScreen: View {
             accountHeader("music.note.house", L("vk_music"), linked ? L("vk_connected") : L("integration_vk_description"), connected: linked)
             if linked {
                 AccountCommonSection(source: .VK)
+                if let choices = env.spotify.vkCatalog?.choices {
+                    VkExclusionsLink(choices: choices)
+                }
                 Section(header: Text(L("account_section_account"))) {
                     NavigationLink(destination: VkLoginScreen()) { Text(L("login_switch_account")) }
                     Button(L("ios_vk_logout")) {
@@ -627,17 +661,18 @@ struct PrivacySettingsScreen: View {
 
 struct MessagesSettingsScreen: View {
     @ObservedObject var chat: TypedStore
-    static let reactions = ["❤️", "👍", "🔥", "😂", "😭", "😍", "🤯", "👎", "😢", "😮", "😡", "🤔", "👏", "🎉", "💯", "🙏", "👀"]
+    @State private var query = ""
 
     var body: some View {
         List { ThemedRows {
             Section(header: Text(L("chat_quick_reaction")), footer: Text(L("settings_messages_quick_desc"))) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 10) {
-                    ForEach(Self.reactions, id: \.self) { e in
-                        Button(action: { chat.setString("e:" + e, for: "quickReaction") }) {
-                            Text(e).font(.system(size: 28))
+                TextField(L("chat_reactions_search"), text: $query).disableAutocorrection(true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 42), spacing: 4)], spacing: 6) {
+                    ForEach(ReactionCatalog.search(query), id: \.self) { e in
+                        Button(action: { chat.setString(e, for: "quickReaction") }) {
+                            ReactionGlyph(key: e, size: 28)
                                 .frame(width: 44, height: 44)
-                                .background(Circle().fill(MessagesSettingsScreen.quick(chat) == e ? Color.accentColor.opacity(0.35) : Color.clear))
+                                .background(Circle().fill(ReactionCatalog.quick(chat) == e ? Color.accentColor.opacity(0.35) : Color.clear))
                         }
                         .buttonStyle(PlainButtonStyle())
                     }
@@ -654,11 +689,6 @@ struct MessagesSettingsScreen: View {
         .navigationTitle(L("settings_messages"))
     }
 
-    /// Эмодзи быстрой реакции (ключ `e:<эмодзи>`, как `ChatReactions.quick` на Android).
-    static func quick(_ chat: TypedStore) -> String {
-        if let k = chat.string("quickReaction"), k.hasPrefix("e:") { return String(k.dropFirst(2)) }
-        return "❤️"
-    }
 }
 
 // MARK: - Хранилище
@@ -668,7 +698,13 @@ struct StorageSettingsScreen: View {
     @EnvironmentObject private var env: AppEnvironment
     private var settings: TypedStore { env.prefs.settings }
     @State private var confirmClear = false
+    @State private var confirmClearSongCache = false
+    @State private var confirmClearImageCache = false
     @State private var imageBytes = 0
+    @State private var songCacheBytes = 0
+
+    private static let cacheFolders = ["hls_stream", "soulseek", "qobuz"]
+    private static let cacheSizes: [(Int, String)] = [(128, "128 MB"), (256, "256 MB"), (512, "512 MB"), (1024, "1 GB"), (2048, "2 GB"), (4096, "4 GB"), (-1, L("unlimited"))]
 
     var body: some View {
         List { ThemedRows {
@@ -683,31 +719,105 @@ struct StorageSettingsScreen: View {
                     .foregroundColor(.red)
                     .disabled(downloads.totalBytes == 0)
             }
+            Section(header: Text(L("song_cache"))) {
+                HStack {
+                    Text(L("song_cache"))
+                    Spacer()
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(songCacheBytes), countStyle: .file)).foregroundColor(.secondary)
+                }
+                PrefToggle(title: L("enable_song_cache"), subtitle: L("enable_song_cache_desc"), key: PK.enableSongCache, defaultValue: true, settings: settings)
+                Picker(L("max_song_cache_size"), selection: Binding(
+                    get: { settings.get(PK.maxSongCacheSize) ?? 1024 },
+                    set: { settings.set(PK.maxSongCacheSize, $0) }
+                )) {
+                    ForEach(Self.cacheSizes, id: \.0) { value, label in
+                        Text(label).tag(value)
+                    }
+                }
+                Button(L("clear_song_cache")) { confirmClearSongCache = true }
+                    .foregroundColor(.red)
+                    .disabled(songCacheBytes == 0)
+            }
+            Section(header: Text(L("pre_cache"))) {
+                Picker(L("pre_cache_track_count"), selection: Binding(
+                    get: { settings.get(PK.preCacheTracks) ?? 2 },
+                    set: { settings.set(PK.preCacheTracks, $0) }
+                )) {
+                    Text(L("pre_cache_off")).tag(0)
+                    ForEach([1, 2, 3, 5, 10], id: \.self) { count in
+                        Text(L("pre_cache_count", count)).tag(count)
+                    }
+                }
+                PrefToggle(title: L("pre_cache_only_wifi"), subtitle: L("pre_cache_only_wifi_desc"), key: PK.preCacheOnlyWifi, defaultValue: false, settings: settings)
+            }
             Section(header: Text(L("image_cache"))) {
                 HStack {
                     Text(L("image_cache"))
                     Spacer()
                     Text(ByteCountFormatter.string(fromByteCount: Int64(imageBytes), countStyle: .file)).foregroundColor(.secondary)
                 }
-                Button(L("clear_image_cache")) {
-                    ImagePipeline.shared.cache.removeAll()
-                    (ImagePipeline.shared.configuration.dataCache as? DataCache)?.removeAll()
-                    URLCache.shared.removeAllCachedResponses()
-                    imageBytes = 0
+                Picker(L("max_image_cache_size"), selection: Binding(
+                    get: { settings.get(PK.maxImageCacheSize) ?? 512 },
+                    set: {
+                        settings.set(PK.maxImageCacheSize, $0)
+                        if let dc = ImagePipeline.shared.configuration.dataCache as? DataCache, $0 > 0 {
+                            dc.sizeLimit = $0 * 1024 * 1024
+                        }
+                    }
+                )) {
+                    ForEach(Self.cacheSizes, id: \.0) { value, label in
+                        Text(label).tag(value)
+                    }
                 }
-                .foregroundColor(.red)
+                Button(L("clear_image_cache")) { confirmClearImageCache = true }
+                    .foregroundColor(.red)
             }
         }}
         .themedList()
         .listStyle(InsetGroupedListStyle())
         .listMiniPlayerSpace()
         .navigationTitle(L("storage"))
-        .onAppear {
-            imageBytes = ((ImagePipeline.shared.configuration.dataCache as? DataCache)?.totalSize ?? 0) + URLCache.shared.currentDiskUsage
-        }
+        .onAppear(perform: reloadSizes)
         .confirmationDialog(L("clear_all_downloads"), isPresented: $confirmClear, titleVisibility: .visible) {
             Button(L("ios_delete"), role: .destructive) { downloads.removeAll() }
             Button(L("cancel"), role: .cancel) {}
+        }
+        .confirmationDialog(L("clear_song_cache"), isPresented: $confirmClearSongCache, titleVisibility: .visible) {
+            Button(L("clear_song_cache"), role: .destructive) {
+                let fm = FileManager.default
+                let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                for folder in Self.cacheFolders {
+                    try? fm.removeItem(at: caches.appendingPathComponent(folder))
+                }
+                songCacheBytes = 0
+            }
+            Button(L("cancel"), role: .cancel) {}
+        } message: { Text(L("clear_song_cache_dialog")) }
+        .confirmationDialog(L("clear_image_cache"), isPresented: $confirmClearImageCache, titleVisibility: .visible) {
+            Button(L("clear_image_cache"), role: .destructive) {
+                ImagePipeline.shared.cache.removeAll()
+                (ImagePipeline.shared.configuration.dataCache as? DataCache)?.removeAll()
+                URLCache.shared.removeAllCachedResponses()
+                imageBytes = 0
+            }
+            Button(L("cancel"), role: .cancel) {}
+        } message: { Text(L("clear_image_cache_dialog")) }
+    }
+
+    private func reloadSizes() {
+        imageBytes = ((ImagePipeline.shared.configuration.dataCache as? DataCache)?.totalSize ?? 0) + URLCache.shared.currentDiskUsage
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            var total = 0
+            for folder in Self.cacheFolders {
+                let url = caches.appendingPathComponent(folder)
+                guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else { continue }
+                for case let fileURL as URL in enumerator {
+                    total += (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                }
+            }
+            DispatchQueue.main.async { songCacheBytes = total }
         }
     }
 }
@@ -754,12 +864,29 @@ struct AboutScreen: View {
                 }
                 .padding(.vertical, 6)
             }
+            Section(header: Text(L("ios_developer"))) {
+                HStack {
+                    Text("DrxwnSlvt")
+                    Spacer()
+                    Button("GitHub") { UIApplication.shared.open(URL(string: "https://github.com/slvx666")!) }
+                        .buttonStyle(BorderlessButtonStyle())
+                }
+                Button(action: { UIApplication.shared.open(URL(string: "https://github.com/slvx666/DRXWNIFY")!) }) {
+                    Label(L("about_source_code"), systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                Button(action: { UIApplication.shared.open(URL(string: "https://drxwnify.pages.dev/")!) }) {
+                    Label(L("ios_website"), systemImage: "globe")
+                }
+                Button(action: { UIApplication.shared.open(URL(string: "https://github.com/slvx666/DRXWNIFY/blob/master/LICENSE")!) }) {
+                    Label(L("about_license"), systemImage: "doc.plaintext")
+                }
+            }
             Section {
                 NavigationLink(destination: ChangelogScreen()) {
                     Label(L("changelog"), systemImage: "doc.text")
                 }
                 Button(action: { UIApplication.shared.open(UpdateChecker.releasesPage) }) {
-                    Label("GitHub", systemImage: "link")
+                    Label("iOS Releases", systemImage: "link")
                 }
             }
         }}
@@ -956,10 +1083,15 @@ struct ChangelogScreen: View {
         List { ThemedRows {
             ForEach(entries.filter { !$0.1.isEmpty && !$0.1.hasPrefix("changelog_") }, id: \.0) { version, text in
                 Section(header: Text("v\(version)")) {
-                    Text(text)
-                        .font(.footnote)
-                        .foregroundColor(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, raw in
+                            let line = raw.trimmingCharacters(in: .whitespaces)
+                            if !line.isEmpty {
+                                changelogLine(line)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
                 }
             }
             Color.clear.frame(height: 1).listRowBackground(Color.clear).miniPlayerInset()
@@ -968,5 +1100,27 @@ struct ChangelogScreen: View {
         .listStyle(InsetGroupedListStyle())
         .navigationTitle(L("changelog"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func changelogLine(_ line: String) -> some View {
+        if line.hasPrefix("### ") {
+            Text(String(line.dropFirst(4)))
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.accentColor)
+                .padding(.top, 4)
+        } else {
+            let cleaned = line
+                .replacingOccurrences(of: "__", with: "")
+                .replacingOccurrences(of: "**", with: "")
+            let bullet: String = {
+                if cleaned.hasPrefix("* ") { return "• " + cleaned.dropFirst(2) }
+                if cleaned.hasPrefix("- ") { return "• " + cleaned.dropFirst(2) }
+                return cleaned
+            }()
+            Text(bullet)
+                .font(.footnote)
+                .foregroundColor(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

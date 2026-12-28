@@ -359,16 +359,22 @@ private struct HistoryContent: View {
         .adaptiveSearchable(text: $query, isPresented: $searching, prompt: L("search"))
         .autocapitalization(.none)
         .disableAutocorrection(true)
-        .overlay(shuffleButton, alignment: .bottomTrailing)
         .navigationTitle(L("history"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarItems(trailing: Button(action: {
-            withAnimation(.easeOut(duration: 0.2)) { searching.toggle() }
-            if !searching { query = "" }
-        }) {
-            Image(systemName: searching ? "xmark" : "magnifyingglass").barHit()
-        }
-        .accessibilityLabel(L("search")))
+        .navigationBarItems(trailing: HStack(spacing: 10) {
+            if !shown.isEmpty {
+                Button(action: { player.play(shown.map { $0.track }, title: L("history"), shuffled: true) }) {
+                    Image(systemName: "shuffle").barHit()
+                }
+            }
+            Button(action: {
+                withAnimation(.easeOut(duration: 0.2)) { searching.toggle() }
+                if !searching { query = "" }
+            }) {
+                Image(systemName: searching ? "xmark" : "magnifyingglass").barHit()
+            }
+            .accessibilityLabel(L("search"))
+        })
         .onAppear(perform: reload)
         .onChange(of: library.revision) { _ in reload() }
     }

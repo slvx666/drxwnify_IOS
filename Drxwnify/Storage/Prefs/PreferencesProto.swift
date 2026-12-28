@@ -114,6 +114,7 @@ enum PreferencesProto {
             while true {
                 guard pos < buf.count, shift < 64 else { throw ProtoError.truncated }
                 let b = buf[pos]; pos += 1
+                if shift == 63 && b > 1 { throw ProtoError.truncated }
                 result |= UInt64(b & 0x7F) << shift
                 if b & 0x80 == 0 { return result }
                 shift += 7
@@ -126,8 +127,7 @@ enum PreferencesProto {
         }
 
         mutating func bytes() throws -> [UInt8] {
-            let n = Int(try varint())
-            guard n >= 0, pos + n <= buf.count else { throw ProtoError.truncated }
+            guard let n = Int(exactly: try varint()), n <= buf.count - pos else { throw ProtoError.truncated }
             defer { pos += n }
             return Array(buf[pos..<pos + n])
         }

@@ -218,12 +218,11 @@ struct AdaptiveSearchable: ViewModifier {
     }
 }
 
-/// Единая обёртка темы для любого `.sheet`: тёмная схема + `ThemedRoot(theme: AppTheme.current)`.
+/// Единая обёртка темы для любого `.sheet`: `ThemedRoot()`.
 struct ThemedSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(.dark)
-            .modifier(ThemedRoot(theme: AppTheme.current))
+            .modifier(ThemedRoot())
     }
 }
 

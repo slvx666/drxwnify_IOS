@@ -70,6 +70,7 @@ struct ArtworkView: View {
     var size: CGFloat = 48
     var cornerRadius: CGFloat = 6
     var circle = false
+    var crop = true
     var placeholderSymbol = "music.note"
 
     @StateObject private var loader = ArtworkLoader()
@@ -80,7 +81,7 @@ struct ArtworkView: View {
             if let image = loader.image {
                 Image(uiImage: image)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .aspectRatio(contentMode: crop ? .fill : .fit)
             } else {
                 Image(systemName: placeholderSymbol)
                     .font(.system(size: size * 0.4))

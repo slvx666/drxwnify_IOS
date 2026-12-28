@@ -75,6 +75,13 @@ func testPlaybackMetadata() {
     expect(manager.segmentToSkip(at: 20, in: segments) == nil, "SponsorBlock: после сегмента не пропускает")
     expect(manager.segmentToSkip(at: 35, in: segments) == outro, "SponsorBlock: следующий сегмент независим")
 
+    expect(PlaybackRecoveryRules.action(offline: true, retried: true, elapsed: 640) == .waitForNetwork, "Офлайн очередь сохраняется")
+    expect(PlaybackRecoveryRules.action(offline: false, retried: false, elapsed: 5) == .retry, "Сбой одного хоста не останавливает очередь")
+    expect(PlaybackRecoveryRules.action(offline: false, retried: true, elapsed: 10) == .finish, "Нет бесконечных повторов")
+    expect(PlaybackRecoveryRules.action(offline: false, retried: false, elapsed: 30) == .finish, "Общий предел ожидания")
+    expect(!PlaybackRecoveryRules.shouldAdvance(requested: false, enabled: true, failures: 1, count: 2), "Пауза не отменяется")
+    expect(!PlaybackRecoveryRules.shouldAdvance(requested: true, enabled: true, failures: 2, count: 2), "Нет зацикливания нерабочей очереди")
+    expect(PlaybackRecoveryRules.shouldAdvance(requested: true, enabled: true, failures: 1, count: 2), "Продолжение очереди")
     let playlist = PlaybackRecoveryRules.isAudioPlaylist
     expect(playlist(Data("#EXTM3U\r\n#EXTINF:5,\r\npart.ts".utf8)), "HLS media playlist")
     expect(playlist(Data("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\na.m3u8".utf8)), "HLS master playlist")
@@ -169,4 +176,29 @@ func testPlaybackMetadata() {
     do { _ = try TransportAudio.extract(tsGarbage) } catch { garbageRejected = true }
     expect(garbageRejected, "неизвестное аудио внутри MPEG-TS отклоняется")
     expect((try? TransportAudio.extract(Data([0xFF, 0xFB, 0x90, 0x64]))) == nil, "обычный MP3 не считается MPEG-TS")
+}
+
+func testPlaybackDeadlines() async {
+    do {
+        let value = try await PlaybackRecoveryRules.withDeadline(seconds: 2) { 42 }
+        expect(value == 42, "Быстрый ответ без ожидания таймера")
+    } catch { expect(false, "Быстрый ответ источника") }
+    let started = ProcessInfo.processInfo.systemUptime
+    do {
+        _ = try await PlaybackRecoveryRules.withDeadline(seconds: 0.05) {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 2) { continuation.resume(returning: 1) }
+            }
+        }
+        expect(false, "Медленный источник должен уступить место следующему")
+    } catch {
+        expect((error as? URLError)?.code == .timedOut && ProcessInfo.processInfo.systemUptime - started < 1.5,
+               "Тайм-аут не ждёт завершения зависшего запроса")
+    }
+    let cancelled = Task {
+        try await PlaybackRecoveryRules.withDeadline(seconds: 5) { try await Task.sleep(nanoseconds: 10_000_000_000) }
+    }
+    cancelled.cancel()
+    do { try await cancelled.value; expect(false, "Ручная отмена") }
+    catch { expect(error is CancellationError, "Ручная отмена не превращается в тайм-аут") }
 }

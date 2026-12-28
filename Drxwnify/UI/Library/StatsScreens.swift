@@ -113,7 +113,7 @@ struct StatsScreen: View {
         .onChange(of: range) { _ in reload() }
         .sheet(isPresented: $showWrapped) {
             WrappedScreen().environmentObject(env).environmentObject(env.player)
-                .modifier(ThemedRoot(theme: AppTheme.current))
+                .modifier(ThemedRoot())
         }
     }
 

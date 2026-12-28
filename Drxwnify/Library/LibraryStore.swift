@@ -56,8 +56,13 @@ final class LibraryStore: ObservableObject {
     private let database: AppDatabase
     private var cancellable: AnyCancellable?
 
-    init(database: AppDatabase) {
+    private let choices: VkLibraryChoices
+    private var choiceChanges: AnyCancellable?
+
+    init(database: AppDatabase, choices: VkLibraryChoices) {
+        self.choices = choices
         self.database = database
+        choiceChanges = choices.objectWillChange.sink { [weak self] _ in self?.changed() }
         cancellable = database.$generation.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.revision += 1 }
         }
@@ -108,9 +113,10 @@ final class LibraryStore: ObservableObject {
     }
 
     func likedSongs() -> [Track] {
-        read([]) { db in
+        let local: [Track] = read([]) { db in
             try tracks(db, Row.fetchAll(db, sql: "SELECT \(Self.songColumns) FROM song WHERE liked = 1 ORDER BY likedDate DESC, rowid DESC"))
         }
+        return choices.visibleLikes(local)
     }
 
     /// Треки библиотеки: всё, что лайкнуто, добавлено в библиотеку или хоть раз играло.
@@ -204,7 +210,12 @@ final class LibraryStore: ObservableObject {
     func artists() -> [LocalArtist] {
         read([]) { db in
             try Row.fetchAll(db, sql: """
-                SELECT a.id, a.name, a.thumbnailUrl, a.spotifyId, a.bookmarkedAt AS addedAt,
+                SELECT a.id, a.name,
+                       COALESCE(NULLIF(a.thumbnailUrl, ''), (
+                           SELECT s.thumbnailUrl FROM song_artist_map m JOIN song s ON s.id = m.songId
+                           WHERE m.artistId = a.id AND NULLIF(s.thumbnailUrl, '') IS NOT NULL
+                           ORDER BY s.liked DESC, s.totalPlayTime DESC, s.id LIMIT 1
+                       )) AS thumbnailUrl, a.spotifyId, a.bookmarkedAt AS addedAt,
                        (SELECT COUNT(*) FROM song_artist_map m JOIN song s ON s.id = m.songId
                         WHERE m.artistId = a.id AND (s.liked = 1 OR s.inLibrary IS NOT NULL OR s.totalPlayTime > 0)) AS n
                 FROM artist a WHERE a.bookmarkedAt IS NOT NULL OR n > 0 ORDER BY a.name COLLATE NOCASE LIMIT 3000

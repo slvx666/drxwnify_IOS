@@ -18,8 +18,14 @@ enum Keychain {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess else { return nil }
-        return out as? Data
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        if status == errSecSuccess, let data = out as? Data { return data }
+        #if DEBUG && targetEnvironment(simulator)
+        if status == errSecMissingEntitlement || status == errSecItemNotFound {
+            return UserDefaults(suiteName: "com.drxwnify.ios.simkeychain")?.data(forKey: account)
+        }
+        #endif
+        return nil
     }
 
     static func string(_ account: String) -> String? {
@@ -35,12 +41,18 @@ enum Keychain {
             // Доступно после первой разблокировки: нужно для фонового воспроизведения.
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        let status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        var status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
         if status == errSecItemNotFound {
             var add = query
             attrs.forEach { add[$0.key] = $0.value }
-            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+            status = SecItemAdd(add as CFDictionary, nil)
         }
+        #if DEBUG && targetEnvironment(simulator)
+        if status == errSecMissingEntitlement {
+            UserDefaults(suiteName: "com.drxwnify.ios.simkeychain")?.set(data, forKey: account)
+            return true
+        }
+        #endif
         return status == errSecSuccess
     }
 
